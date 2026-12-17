@@ -1,0 +1,434 @@
+"""Wood ERP organization and account web application."""
+import argparse
+from datetime import datetime
+import html
+import logging
+import re
+import secrets
+import sqlite3
+from http import HTTPStatus
+from http.cookies import CookieError, SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+import store
+
+ROOT = Path(__file__).resolve().parent
+LOG = logging.getLogger(__name__)
+DUMMY_HASH = '00' * 16 + ':' + '00' * 32
+CATALOGS = {'branches': '分支机构', 'departments': '部门', 'positions': '岗位'}
+
+
+def esc(value):
+    return html.escape(str(value), quote=True)
+
+
+def field(label, key, value='', kind='text', required=True, limit=80):
+    requirement = ' required' if required else ''
+    autofill = ' autocomplete="off"' if kind == 'password' else ''
+    return (f'<label>{esc(label)}<input name="{esc(key)}" type="{kind}" '
+            f'value="{esc(value)}" maxlength="{limit}"{requirement}{autofill}></label>')
+
+
+def select(label, key, options, value=None, blank=None):
+    items = [('', blank)] if blank is not None else []
+    items.extend(options)
+    choices = ''.join(f'<option value="{esc(k)}" {"selected" if k == value else ""}>{esc(v)}</option>'
+                      for k, v in items)
+    return f'<label>{esc(label)}<select name="{esc(key)}">{choices}</select></label>'
+
+
+def form(path, content, button, account=None):
+    csrf = f'<input type="hidden" name="csrf" value="{esc(account["csrf"])}">' if account else ''
+    return f'<form method="post" action="{esc(path)}">{csrf}{content}<button>{esc(button)}</button></form>'
+
+
+def panel(title, content):
+    return f'<section class="panel"><h2>{esc(title)}</h2>{content}</section>'
+
+
+def layout(title, content, account=None):
+    nav = ''
+    if account:
+        audit_link = '<a href="/audit">操作审计</a>' if account['role'] == 'admin' else ''
+        nav = (f'<nav><a href="/">人员目录</a>{audit_link}<a href="/password">修改密码</a>'
+               f'{form("/logout", "", "退出", account)}'
+               f'<span>{esc(account["name"])} · {store.ROLES[account["role"]]}</span></nav>')
+    return (f'<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
+            f'<meta name="viewport" content="width=device-width,initial-scale=1">'
+            f'<link rel="stylesheet" href="/app.css"><title>{esc(title)} · 伍德智营 ERP</title></head>'
+            f'<body><header><a class="brand" href="/">伍德智营 ERP</a>{nav}</header>'
+            f'<main><h1>{esc(title)}</h1>{content}</main></body></html>')
+
+
+class ERPServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, address, database, allow_setup=True):
+        super().__init__(address, Handler)
+        self.database = database
+        self.allow_setup = allow_setup
+
+
+class Handler(BaseHTTPRequestHandler):
+    server: ERPServer
+    timeout = 15
+
+    def log_message(self, fmt, *args):
+        LOG.info('%s - %s', self.address_string(), fmt % args)
+
+    def send(self, code, content=b'', content_type='text/html; charset=utf-8', **headers):
+        self.send_response(code)
+        self.send_header('Content-Type', content_type)
+        self.send_header('Content-Length', str(len(content)))
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('Referrer-Policy', 'same-origin')
+        self.send_header('Content-Security-Policy', "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+        for key, value in headers.items():
+            self.send_header(key.replace('_', '-'), value)
+        self.end_headers()
+        if content:
+            self.wfile.write(content)
+
+    def render(self, title, content, account=None, code=200):
+        self.send(code, layout(title, content, account).encode())
+
+    def redirect(self, path, token=None):
+        headers = {'Location': path}
+        if token is not None:
+            age = store.SESSION_LIFETIME if token else 0
+            headers['Set_Cookie'] = f'wood_session={token}; Path=/; HttpOnly; SameSite=Strict; Max-Age={age}'
+        self.send(HTTPStatus.SEE_OTHER, **headers)
+
+    def token(self):
+        try:
+            morsel = SimpleCookie(self.headers.get('Cookie', '')).get('wood_session')
+        except CookieError:
+            return ''
+        return morsel.value if morsel else ''
+
+    def read_form(self):
+        try:
+            size = int(self.headers.get('Content-Length', '0'))
+        except ValueError:
+            raise store.InputError('表单长度无效。') from None
+        if not 0 < size <= 32768 or self.headers.get_content_type() != 'application/x-www-form-urlencoded':
+            raise store.InputError('表单格式或长度无效。')
+        return {k: values[-1] for k, values in parse_qs(
+            self.rfile.read(size).decode('utf-8'), keep_blank_values=True, max_num_fields=32,
+        ).items()}
+
+    def setup_available(self, db):
+        return self.server.allow_setup and not db.execute('SELECT 1 FROM accounts LIMIT 1').fetchone()
+
+    def do_GET(self):
+        path = urlsplit(self.path).path
+        if path == '/health':
+            self.send(200, b'ok', 'text/plain; charset=utf-8')
+            return
+        if path == '/app.css':
+            self.send(200, (ROOT / 'static' / 'app.css').read_bytes(), 'text/css; charset=utf-8')
+            return
+        with store.transaction(self.server.database) as db:
+            account = store.current_account(db, self.token())
+            if not account:
+                if path in ('/', '/login'):
+                    self.login_page(db)
+                else:
+                    self.redirect('/login')
+                return
+            if account['must_change'] and path != '/password':
+                self.redirect('/password')
+                return
+            if path == '/password':
+                title = '设置个人密码' if account['must_change'] else '修改密码'
+                inputs = (field('当前密码', 'current', kind='password', limit=128)
+                          + field('新密码（至少 12 个字符）', 'password', kind='password', limit=128)
+                          + field('确认密码', 'confirm', kind='password', limit=128))
+                self.render(title, panel(title, form('/password', inputs, '保存密码', account)), account)
+            elif path == '/':
+                self.home(db, account)
+            elif path == '/audit' and account['role'] == 'admin':
+                self.audit_page(db, account)
+            elif match := re.fullmatch(r'/employees/([0-9]{1,18})', path):
+                self.employee_page(db, account, int(match[1]))
+            else:
+                self.failure(404, '找不到该页面。')
+
+    def login_page(self, db):
+        if self.setup_available(db):
+            title = '建立管理员账号'
+            inputs = field('管理员姓名', 'name') + field('登录名', 'username', limit=40)
+            inputs += field('密码（至少 12 个字符）', 'password', kind='password', limit=128)
+            content = form('/setup', inputs, '建立账号')
+        else:
+            title = '登录'
+            inputs = field('登录名', 'username', limit=40) + field('密码', 'password', kind='password', limit=128)
+            content = form('/login', inputs, '登录')
+        self.render(title, panel('个人账号', content))
+
+    def home(self, db, account):
+        company = db.execute('SELECT name FROM company WHERE id=1').fetchone()[0]
+        rows = store.employees_visible_to(db, account)
+        people = ''.join(f'<li><a href="/employees/{e["id"]}">{esc(e["name"])}</a>'
+                         f'<span>{esc(e["number"])} · {esc(e["branch"])} / {esc(e["department"])} · {esc(e["position"])}</span></li>'
+                         for e in rows)
+        content = panel('人员目录', f'<ul class="people">{people}</ul>')
+        if account['role'] == 'admin':
+            company_form = form('/company', field('企业名称', 'name', company), '保存企业', account)
+            content += panel('企业', company_form)
+            catalogs = ''
+            for table, label in CATALOGS.items():
+                editors = form(f'/catalog/{table}', self.catalog_fields(db, table), f'新增{label}', account)
+                for row in db.execute(f'SELECT * FROM {table} ORDER BY id'):
+                    edit_path = f'/catalog/{table}/{row["id"]}'
+                    editors += (f'<details><summary>{esc(row["name"])}</summary>'
+                                f'{form(edit_path, self.catalog_fields(db, table, row), "保存", account)}</details>')
+                catalogs += panel(label, editors)
+            content += f'<div class="grid">{catalogs}</div>'
+            content += panel('新增员工', form('/employees', self.employee_fields(db), '新增员工', account))
+        self.render(company, content, account)
+
+    def audit_page(self, db, account):
+        rows = db.execute("""SELECT a.at,a.event,a.entity,a.entity_id,a.detail,
+            COALESCE(e.name, '系统') AS actor_name, ac.username AS actor_username
+            FROM audit a LEFT JOIN accounts ac ON ac.id=a.actor_id
+            LEFT JOIN employees e ON e.id=ac.employee_id ORDER BY a.id DESC LIMIT 500""").fetchall()
+        labels = {'accounts': '账号', 'employees': '员工', 'branches': '分支机构',
+                  'departments': '部门', 'positions': '岗位', 'company': '企业'}
+        records = ''.join(
+            '<tr><td>' + esc(datetime.fromtimestamp(row['at']).astimezone().strftime('%Y-%m-%d %H:%M:%S')) + '</td>'
+            + '<td>' + esc(row['actor_name'] + (f"（{row['actor_username']}）" if row['actor_username'] else '')) + '</td>'
+            + '<td>' + esc(row['event']) + '</td>'
+            + '<td>' + esc(labels.get(row['entity'], row['entity']) + (f" #{row['entity_id']}" if row['entity_id'] is not None else '')) + '</td>'
+            + '<td>' + esc(row['detail'] or '—') + '</td></tr>' for row in rows)
+        table = ('<div class="table-wrap"><table><thead><tr><th>时间</th><th>操作人</th>'
+                 '<th>操作</th><th>对象</th><th>变更摘要</th></tr></thead><tbody>'
+                 + (records or '<tr><td colspan="5">暂无审计记录</td></tr>') + '</tbody></table></div>')
+        self.render('操作审计', panel('最近 500 条操作记录', table), account)
+
+    def options(self, db, table):
+        if table == 'departments':
+            query = 'SELECT d.id, b.name || \' / \' || d.name AS name FROM departments d JOIN branches b ON b.id=d.branch_id ORDER BY b.name,d.name'
+        else:
+            query = f'SELECT id,name FROM {table} ORDER BY name'
+        return [(row['id'], row['name']) for row in db.execute(query)]
+
+    def catalog_fields(self, db, table, row=None):
+        fields = field('名称', 'name', row['name'] if row else '')
+        if table == 'departments':
+            fields += select('所属分支机构', 'branch_id', self.options(db, 'branches'), row['branch_id'] if row else None)
+        return fields
+
+    def employee_fields(self, db, row=None):
+        inputs = field('员工编号', 'number', row['number'] if row else '', limit=40)
+        inputs += field('姓名', 'name', row['name'] if row else '')
+        inputs += select('部门', 'department_id', self.options(db, 'departments'), row['department_id'] if row else None)
+        inputs += select('岗位', 'position_id', self.options(db, 'positions'), row['position_id'] if row else None)
+        managers = [(r['id'], f'{r["number"]} · {r["name"]}') for r in db.execute('SELECT id,number,name FROM employees ORDER BY number')
+                    if not row or r['id'] != row['id']]
+        inputs += select('直属上级', 'manager_id', managers, row['manager_id'] if row else None, '无')
+        return inputs
+
+    def employee_page(self, db, account, employee_id):
+        visible = store.employees_visible_to(db, account, employee_id)
+        if not visible:
+            self.failure(404, '无法查看此员工。')
+            return
+        person = visible[0]
+        labels = {'number': '员工编号', 'branch': '分支机构', 'department': '部门', 'position': '岗位'}
+        facts = ''.join(f'<dt>{label}</dt><dd>{esc(person[key])}</dd>' for key, label in labels.items())
+        content = panel('员工档案', f'<dl>{facts}</dl>')
+        if account['role'] == 'admin':
+            row = db.execute('SELECT * FROM employees WHERE id=?', (employee_id,)).fetchone()
+            content += panel('编辑员工资料', form(f'/employees/{employee_id}', self.employee_fields(db, row), '保存员工资料', account))
+            target = db.execute('SELECT * FROM accounts WHERE employee_id=?', (employee_id,)).fetchone()
+            roles = list(store.ROLES.items())
+            if target:
+                inputs = field('登录名', 'username', target['username'], limit=40)
+                inputs += select('角色', 'role', roles, target['role'])
+                inputs += select('状态', 'enabled', [(1, '启用'), (0, '停用')], target['enabled'])
+                content += panel('登录账号', form(f'/accounts/{employee_id}', inputs, '保存账号', account))
+                reset = field('临时密码（至少 12 个字符）', 'password', kind='password', limit=128)
+                content += panel('重置密码', form(f'/accounts/{employee_id}/reset', reset, '重置密码', account))
+            else:
+                inputs = field('登录名', 'username', limit=40) + select('角色', 'role', roles)
+                inputs += field('临时密码（至少 12 个字符）', 'password', kind='password', limit=128)
+                content += panel('创建登录账号', form(f'/accounts/{employee_id}', inputs, '创建账号', account))
+        self.render(person['name'], content, account)
+
+    def failure(self, code, message):
+        self.render('无法完成操作', f'<p role="alert">{esc(message)}</p><a href="/">返回首页</a>', code=code)
+
+    def do_POST(self):
+        path = urlsplit(self.path).path
+        origin = self.headers.get('Origin')
+        if (origin is not None and origin != 'http://' + self.headers.get('Host', '')) or self.headers.get('Sec-Fetch-Site') == 'cross-site':
+            self.failure(403, '请求来源无效。')
+            return
+        try:
+            data = self.read_form()
+            with store.transaction(self.server.database, write=True) as db:
+                result = self.apply_post(db, path, data)
+        except PermissionError as error:
+            self.failure(403, str(error))
+        except store.InputError as error:
+            self.failure(400, str(error))
+        except (ValueError, OverflowError):
+            self.failure(400, '表单字段无效。')
+        except sqlite3.IntegrityError:
+            self.failure(400, '记录已存在或关联记录无效，请检查后重试。')
+        else:
+            if result is None:
+                self.failure(401, '登录名或密码无效，或账号已停用。')
+            else:
+                self.redirect(*result)
+
+    def apply_post(self, db, path, data):
+        get = lambda key: data.get(key, '')
+        if path == '/setup':
+            if not self.setup_available(db):
+                raise PermissionError('请在本机完成管理员初始化。')
+            store.bootstrap(db, get('username'), get('name'), get('password'))
+            target = db.execute('SELECT id FROM accounts LIMIT 1').fetchone()
+            return '/', store.new_session(db, target['id'])
+        if path == '/login':
+            target = db.execute('SELECT * FROM accounts WHERE username=?', (get('username').strip(),)).fetchone()
+            valid = store.verify_password(get('password'), target['password_hash'] if target else DUMMY_HASH)
+            accepted = bool(target and target['enabled'] and valid)
+            actor = target['id'] if target else None
+            store.audit(db, actor, '登录成功' if accepted else '登录失败', 'accounts', actor)
+            return ('/', store.new_session(db, actor)) if accepted else None
+        account = store.current_account(db, self.token())
+        if not account:
+            raise PermissionError('请先登录。')
+        if not secrets.compare_digest(get('csrf').encode(), account['csrf'].encode()):
+            raise PermissionError('表单已过期，请刷新后重试。')
+        actor = account['id']
+        if path == '/logout':
+            db.execute('DELETE FROM sessions WHERE token_hash=?', (store.token_hash(self.token()),))
+            store.audit(db, actor, '退出登录', 'accounts', actor)
+            return '/login', ''
+        if path == '/password':
+            encoded = db.execute('SELECT password_hash FROM accounts WHERE id=?', (actor,)).fetchone()[0]
+            if not account['must_change'] and not store.verify_password(get('current'), encoded):
+                raise store.InputError('当前密码不正确。')
+            if get('password') != get('confirm') or get('password') == get('current'):
+                raise store.InputError('确认密码须与新密码一致，新密码须不同于当前密码。')
+            store.change_password(db, actor, get('password'), 0, actor)
+            return '/login', ''
+        if account['must_change']:
+            return '/password', None
+        if account['role'] != 'admin':
+            raise PermissionError('只有管理员可以执行此操作。')
+        if path == '/company':
+            before = db.execute('SELECT name FROM company WHERE id=1').fetchone()['name']
+            name = store.required_text(get('name'), '企业名称')
+            db.execute('UPDATE company SET name=? WHERE id=1', (name,))
+            store.audit(db, actor, '更新企业', 'company', 1, f'名称 {before} → {name}')
+            return '/', None
+        if match := re.fullmatch(r'/catalog/(branches|departments|positions)(?:/([0-9]{1,18}))?', path):
+            self.save_catalog(db, match[1], int(match[2]) if match[2] else None, data, actor)
+            return '/', None
+        if match := re.fullmatch(r'/employees(?:/([0-9]{1,18}))?', path):
+            employee_id = self.save_employee(db, int(match[1]) if match[1] else None, data, actor)
+            return f'/employees/{employee_id}', None
+        if match := re.fullmatch(r'/accounts/([0-9]{1,18})(/reset)?', path):
+            employee_id = int(match[1])
+            self.save_account(db, employee_id, bool(match[2]), data, actor)
+            return f'/employees/{employee_id}', None
+        raise store.InputError('无效操作。')
+
+    def save_catalog(self, db, table, target, data, actor):
+        name = store.required_text(data.get('name', ''), '名称')
+        values = (name, int(data.get('branch_id', ''))) if table == 'departments' else (name,)
+        if target is None:
+            suffix = '(name,branch_id) VALUES(?,?)' if table == 'departments' else '(name) VALUES(?)'
+            target = db.execute(f'INSERT INTO {table}{suffix}', values).lastrowid
+            detail = f'新增名称：{name}'
+        else:
+            before = db.execute(f'SELECT * FROM {table} WHERE id=?', (target,)).fetchone()
+            if not before:
+                raise store.InputError('记录不存在。')
+            assignments = 'name=?,branch_id=?' if table == 'departments' else 'name=?'
+            if not db.execute(f'UPDATE {table} SET {assignments} WHERE id=?', (*values, target)).rowcount:
+                raise store.InputError('记录不存在。')
+            detail = f'名称 {before["name"]} → {name}'
+            if table == 'departments' and before['branch_id'] != values[1]:
+                old_branch = db.execute('SELECT name FROM branches WHERE id=?', (before['branch_id'],)).fetchone()['name']
+                new_branch = db.execute('SELECT name FROM branches WHERE id=?', (values[1],)).fetchone()['name']
+                detail += f'，所属分支机构 {old_branch} → {new_branch}'
+        store.audit(db, actor, '保存组织资料', table, target, detail)
+
+    def save_employee(self, db, employee_id, data, actor):
+        number = store.required_text(data.get('number', ''), '员工编号', 40)
+        name = store.required_text(data.get('name', ''), '姓名')
+        manager = int(data['manager_id']) if data.get('manager_id') else None
+        dept = int(data.get('department_id', ''))
+        position = int(data.get('position_id', ''))
+        store.validate_manager(db, employee_id, manager)
+        if employee_id is None:
+            employee_id = db.execute('INSERT INTO employees(number,name,department_id,position_id,manager_id) VALUES(?,?,?,?,?)',
+                                     (number, name, dept, position, manager)).lastrowid
+            store.audit(db, actor, '创建员工', 'employees', employee_id, f'员工编号 {number}，姓名 {name}，部门 #{dept}，直属上级 {manager or "无"}')
+        else:
+            before = db.execute('SELECT number,name,department_id,manager_id FROM employees WHERE id=?', (employee_id,)).fetchone()
+            if not before:
+                raise store.InputError('员工不存在。')
+            db.execute('UPDATE employees SET number=?,name=?,department_id=?,position_id=?,manager_id=? WHERE id=?',
+                       (number, name, dept, position, manager, employee_id))
+            detail = (f'员工编号 {before["number"]} → {number}，姓名 {before["name"]} → {name}，'
+                      f'部门 #{before["department_id"]} → #{dept}，直属上级 {before["manager_id"] or "无"} → {manager or "无"}')
+            store.audit(db, actor, '更新员工', 'employees', employee_id, detail)
+        return employee_id
+
+    def save_account(self, db, employee_id, reset, data, actor):
+        if not db.execute('SELECT 1 FROM employees WHERE id=?', (employee_id,)).fetchone():
+            raise store.InputError('员工不存在。')
+        account = db.execute('SELECT * FROM accounts WHERE employee_id=?', (employee_id,)).fetchone()
+        if reset:
+            if not account:
+                raise store.InputError('账号不存在。')
+            store.change_password(db, account['id'], data.get('password', ''), 1, actor)
+            return
+        username, role = data.get('username', ''), data.get('role', '')
+        if role not in store.ROLES:
+            raise store.InputError('角色无效。')
+        if account:
+            enabled = data.get('enabled')
+            if enabled not in ('0', '1'):
+                raise store.InputError('账号状态无效。')
+            store.update_account(db, account, username, role, int(enabled), actor)
+        else:
+            store.create_account(db, employee_id, username, role, data.get('password', ''), actor)
+
+
+def main():
+    parser = argparse.ArgumentParser(description='伍德智营 ERP')
+    parser.add_argument('--host', default='127.0.0.1')
+    parser.add_argument('--port', default=8000, type=int)
+    parser.add_argument('--data-dir', default=ROOT / 'data', type=Path)
+    parser.add_argument('--insecure-http-on-lan', action='store_true', help='在可信内网启用 HTTP 试用')
+    args = parser.parse_args()
+    local = args.host in ('127.0.0.1', 'localhost')
+    if not local and not args.insecure_http_on_lan:
+        parser.error('局域网 HTTP 试用须显式指定 --insecure-http-on-lan。')
+    logging.basicConfig(level=logging.INFO)
+    database = args.data_dir.resolve() / 'erp.sqlite3'
+    store.initialize(database)
+    if not local:
+        with store.transaction(database) as db:
+            if not db.execute('SELECT 1 FROM accounts LIMIT 1').fetchone():
+                parser.error('先使用本机地址创建管理员，再启动局域网服务。')
+    with ERPServer((args.host, args.port), database, allow_setup=local) as server:
+        LOG.info('http://%s:%s', args.host, server.server_port)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+
+if __name__ == '__main__':
+    main()
