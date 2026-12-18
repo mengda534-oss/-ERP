@@ -124,3 +124,29 @@ CREATE TABLE IF NOT EXISTS project_milestones (
     status TEXT NOT NULL CHECK(status IN ('planned','active','paused','done'))
 );
 CREATE INDEX IF NOT EXISTS project_milestones_stage ON project_milestones(stage_id, due_on);
+
+CREATE TABLE IF NOT EXISTS timesheets (
+    id INTEGER PRIMARY KEY,
+    employee_id INTEGER NOT NULL REFERENCES employees(id),
+    project_id INTEGER NOT NULL REFERENCES projects(id),
+    week_start TEXT NOT NULL,
+    status TEXT NOT NULL CHECK(status IN ('submitted', 'returned', 'approved')),
+    revision INTEGER NOT NULL DEFAULT 1 CHECK(revision > 0),
+    UNIQUE(employee_id, project_id, week_start)
+);
+CREATE INDEX IF NOT EXISTS timesheets_project ON timesheets(project_id, status);
+
+CREATE TABLE IF NOT EXISTS time_entries (
+    sheet_id INTEGER NOT NULL REFERENCES timesheets(id),
+    work_date TEXT NOT NULL,
+    description TEXT NOT NULL,
+    hundredths INTEGER NOT NULL CHECK(hundredths BETWEEN 1 AND 2400),
+    PRIMARY KEY(sheet_id, work_date)
+);
+CREATE INDEX IF NOT EXISTS time_entries_date ON time_entries(work_date);
+
+-- Shared source for project actuals, monthly totals and labor costing.
+CREATE VIEW IF NOT EXISTS approved_project_hours AS
+SELECT s.id AS sheet_id, s.project_id, s.employee_id, t.work_date, t.hundredths
+FROM timesheets s JOIN time_entries t ON t.sheet_id=s.id
+WHERE s.status='approved';
