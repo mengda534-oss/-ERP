@@ -77,3 +77,50 @@ CREATE TABLE IF NOT EXISTS payment_milestones (
 );
 CREATE INDEX IF NOT EXISTS payment_milestones_contract ON payment_milestones(contract_id);
 CREATE INDEX IF NOT EXISTS audit_entity ON audit(entity, entity_id, id);
+
+CREATE TABLE IF NOT EXISTS project_templates (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL UNIQUE,
+    stages TEXT NOT NULL
+);
+INSERT INTO project_templates(name, stages)
+SELECT '标准交付', '项目启动' || char(10) || '实施交付' || char(10) || '验收'
+WHERE NOT EXISTS (SELECT 1 FROM project_templates);
+
+CREATE TABLE IF NOT EXISTS projects (
+    id INTEGER PRIMARY KEY,
+    contract_id INTEGER NOT NULL REFERENCES contracts(id),
+    name TEXT NOT NULL,
+    owner_id INTEGER NOT NULL REFERENCES employees(id),
+    planned_hundredths INTEGER NOT NULL CHECK(planned_hundredths >= 0),
+    status TEXT NOT NULL CHECK(status IN ('planned','active','paused','done'))
+);
+CREATE INDEX IF NOT EXISTS projects_contract ON projects(contract_id);
+CREATE INDEX IF NOT EXISTS projects_owner ON projects(owner_id);
+
+CREATE TABLE IF NOT EXISTS project_members (
+    project_id INTEGER NOT NULL REFERENCES projects(id),
+    employee_id INTEGER NOT NULL REFERENCES employees(id),
+    PRIMARY KEY(project_id, employee_id)
+);
+CREATE INDEX IF NOT EXISTS project_members_employee ON project_members(employee_id, project_id);
+
+CREATE TABLE IF NOT EXISTS project_stages (
+    id INTEGER PRIMARY KEY,
+    project_id INTEGER NOT NULL REFERENCES projects(id),
+    sequence INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    owner_id INTEGER NOT NULL REFERENCES employees(id),
+    status TEXT NOT NULL DEFAULT 'planned' CHECK(status IN ('planned','active','paused','done')),
+    UNIQUE(project_id, sequence)
+);
+
+CREATE TABLE IF NOT EXISTS project_milestones (
+    id INTEGER PRIMARY KEY,
+    stage_id INTEGER NOT NULL REFERENCES project_stages(id),
+    name TEXT NOT NULL,
+    due_on TEXT NOT NULL,
+    owner_id INTEGER NOT NULL REFERENCES employees(id),
+    status TEXT NOT NULL CHECK(status IN ('planned','active','paused','done'))
+);
+CREATE INDEX IF NOT EXISTS project_milestones_stage ON project_milestones(stage_id, due_on);

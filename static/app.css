@@ -18,7 +18,12 @@ textarea:focus { outline: 2px solid #bed8c5; }
 .sales-history li + li { border-top: 1px solid var(--line); padding-top: 12px; }
 .sales-history p { margin: 6px 0 12px; white-space: pre-line; overflow-wrap: anywhere; }
 .people li { overflow-wrap: anywhere; }
+h1, h2, .panel summary, .panel p { overflow-wrap: anywhere; }
+.panel label { min-width: 0; }
+@media (max-width: 900px) {
+    header { height: auto; min-height: 68px; flex-wrap: wrap; gap: 8px 20px; padding: 12px 16px; }
+    nav { flex-wrap: wrap; }
+}
 @media (max-width: 720px) {
-    header { height: auto; min-height: 68px; flex-wrap: wrap; gap: 8px; padding: 12px 16px; }
-    nav { flex: 1 1 100%; flex-wrap: wrap; }
+    nav { flex: 1 1 100%; }
 }

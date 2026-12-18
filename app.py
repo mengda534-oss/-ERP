@@ -1,4 +1,4 @@
-"""Wood ERP organization, account, and commercial web application."""
+"""Wood ERP organization, commercial and project delivery web application."""
 import argparse
 from datetime import datetime
 import html
@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+import projects
 import sales
 import store
 
@@ -21,6 +22,8 @@ DUMMY_HASH = '00' * 16 + ':' + '00' * 32
 CATALOGS = {'branches': '分支机构', 'departments': '部门', 'positions': '岗位'}
 SALES_RECORD = re.compile(r'/sales/(' + '|'.join(sales.LABELS) + r')/([0-9]{1,18})')
 SALES_CREATE = re.compile(SALES_RECORD.pattern + r'/(' + '|'.join(sales.PARENTS) + r')')
+PROJECT = re.compile(r'/projects/([0-9]{1,18})')
+PROJECT_TASK = re.compile(PROJECT.pattern + r'/stages/([0-9]{1,18})(/milestones(?:/([0-9]{1,18}))?)?')
 
 
 def esc(value):
@@ -55,7 +58,8 @@ def layout(title, content, account=None):
     nav = ''
     if account:
         audit_link = '<a href="/audit">操作审计</a>' if account['role'] == 'admin' else ''
-        nav = (f'<nav><a href="/">人员目录</a><a href="/sales">客户与商机</a>{audit_link}<a href="/password">修改密码</a>'
+        nav = (f'<nav><a href="/">人员目录</a><a href="/sales">客户与商机</a>'
+               f'<a href="/projects">项目交付</a>{audit_link}<a href="/password">修改密码</a>'
                f'{form("/logout", "", "退出", account)}'
                f'<span>{esc(account["name"])} · {store.ROLES[account["role"]]}</span></nav>')
     return (f'<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
@@ -157,6 +161,13 @@ class Handler(BaseHTTPRequestHandler):
                 self.audit_page(db, account)
             elif path == '/sales' or SALES_RECORD.fullmatch(path):
                 self.sales_page(db, account, path)
+            elif path == '/projects':
+                self.projects_page(db, account)
+            elif match := PROJECT.fullmatch(path):
+                try:
+                    self.project_page(db, account, projects.get_visible(db, account, int(match[1])))
+                except projects.ProjectNotFound:
+                    self.failure(404, '找不到该项目。')
             elif match := re.fullmatch(r'/employees/([0-9]{1,18})', path):
                 self.employee_page(db, account, int(match[1]))
             else:
@@ -202,7 +213,8 @@ class Handler(BaseHTTPRequestHandler):
             FROM audit a LEFT JOIN accounts ac ON ac.id=a.actor_id
             LEFT JOIN employees e ON e.id=ac.employee_id ORDER BY a.id DESC LIMIT 500""").fetchall()
         labels = {'accounts': '账号', 'employees': '员工', 'branches': '分支机构',
-                  'departments': '部门', 'positions': '岗位', 'company': '企业', **sales.LABELS}
+                  'departments': '部门', 'positions': '岗位', 'company': '企业', **sales.LABELS,
+                  'projects': '项目', 'project_templates': '阶段模板'}
         records = ''.join(
             '<tr><td>' + esc(datetime.fromtimestamp(row['at']).astimezone().strftime('%Y-%m-%d %H:%M:%S')) + '</td>'
             + '<td>' + esc(row['actor_name'] + (f"（{row['actor_username']}）" if row['actor_username'] else '')) + '</td>'
@@ -249,15 +261,20 @@ class Handler(BaseHTTPRequestHandler):
         for child_table, (parent_table, _) in sales.PARENTS.items():
             if parent_table == table:
                 content += self.sales_children(db, account, table, row, child_table)
+        if table == 'contracts':
+            content += self.contract_projects(db, account, row, scope)
+        content += self.history(db, table, row['id'])
+        self.render(f'{label} · {row["name"]}', content, account)
+
+    def history(self, db, table, record_id):
         history = db.execute('''SELECT a.at, a.event, a.detail, COALESCE(e.name, '系统') AS actor
             FROM audit a LEFT JOIN accounts ac ON ac.id=a.actor_id
             LEFT JOIN employees e ON e.id=ac.employee_id
-            WHERE a.entity=? AND a.entity_id=? ORDER BY a.id DESC''', (table, row['id']))
+            WHERE a.entity=? AND a.entity_id=? ORDER BY a.id DESC''', (table, record_id))
         entries = ''.join(f'<li><strong>{esc(item["event"])}</strong> · {esc(item["actor"])} · '
                           f'<time>{datetime.fromtimestamp(item["at"]):%Y-%m-%d %H:%M:%S}</time>'
                           f'<p>{esc(item["detail"])}</p></li>' for item in history)
-        content += panel('变更历史', f'<ul class="sales-history">{entries}</ul>' if entries else '<p>暂无变更。</p>')
-        self.render(f'{label} · {row["name"]}', content, account)
+        return panel('变更历史', f'<ul class="sales-history">{entries}</ul>' if entries else '<p>暂无变更。</p>')
 
     def sales_links(self, table, entries):
         items = ''.join(f'<li><a href="/sales/{table}/{row["id"]}">{esc(row["name"])}</a>'
@@ -334,6 +351,125 @@ class Handler(BaseHTTPRequestHandler):
             inputs += input_field('due_on', kind='date')
         return inputs
 
+    def project_links(self, records):
+        items = ''.join(
+            f'<li><a href="/projects/{p["id"]}">{esc(p["name"])}</a>'
+            f'<span>{esc(p["customer"])} · {esc(p["owner"])} · {projects.STATUSES[p["status"]]} · '
+            f'计划 {sales.money(p["planned_hundredths"])} 小时</span></li>' for p in records)
+        return f'<ul class="people">{items}</ul>' if items else '<p>暂无项目。</p>'
+
+    def plan_fields(self, project=None):
+        name = project['name'] if project else ''
+        hours = sales.money(project['planned_hundredths']) if project else '0.00'
+        status = project['status'] if project else 'planned'
+        return (field('项目名称', 'name', name) + field('计划工时（小时）', 'planned_hours', hours, limit=15)
+                + select('交付状态', 'status', projects.STATUSES.items(), status))
+
+    def contract_projects(self, db, account, contract, scope):
+        content = self.project_links(projects.visible(db, account, contract_id=contract['id']))
+        if account['role'] in ('manager', 'admin'):
+            inputs = self.plan_fields()
+            inputs += select('阶段模板', 'template_id', self.options(db, 'project_templates'))
+            inputs += select('项目负责人', 'owner_id', scope.items(), account['employee_id'])
+            path = f'/sales/contracts/{contract["id"]}/projects'
+            content += '<details><summary>从合同创建项目</summary>' + form(path, inputs, '创建项目', account) + '</details>'
+        return panel('关联项目', content)
+
+    def projects_page(self, db, account):
+        content = self.project_links(projects.visible(db, account))
+        if account['role'] in ('admin', 'manager'):
+            content += '<p class="breadcrumbs">新建项目请进入<a href="/sales">客户与商机</a>，打开对应合同。</p>'
+        content = panel('项目列表', content)
+        if account['role'] == 'admin':
+            templates = ''
+            for row in db.execute('SELECT * FROM project_templates ORDER BY name'):
+                templates += self.template_editor(account, row)
+            content += panel('阶段模板', templates + self.template_editor(account))
+        self.render('项目交付', content, account)
+
+    def template_editor(self, account, row=None):
+        name = row['name'] if row else ''
+        stages = row['stages'] if row else ''
+        path = '/projects/templates' + (f'/{row["id"]}' if row else '')
+        title = esc(name) + ' · ' + esc(' → '.join(stages.splitlines())) if row else '新增模板'
+        inputs = field('模板名称', 'name', name)
+        inputs += ('<label class="wide-field">按顺序填写阶段，每行一个。修改仅用于新项目。'
+                   f'<textarea name="stages" rows="4" required>{esc(stages)}</textarea></label>')
+        return f'<details><summary>{title}</summary>{form(path, inputs, "保存模板", account)}</details>'
+
+    def project_page(self, db, account, project):
+        path = f'/projects/{project["id"]}'
+        contract = esc(project['contract'])
+        if project['can_view_contract']:
+            contract = f'<a href="/sales/contracts/{project["contract_id"]}">{contract}</a>'
+        content = (f'<p class="breadcrumbs"><a href="/projects">项目交付</a> / '
+                   f'{esc(project["customer"])} / {contract}</p>')
+        members = projects.team(db, project)
+        owner = members[project['owner_id']]
+        info = (f'<p>负责人 {esc(owner)} · {projects.STATUSES[project["status"]]} · '
+                f'计划 {sales.money(project["planned_hundredths"])} 小时</p>')
+        if project['can_manage']:
+            info += form(path, self.plan_fields(project), '保存项目', account)
+        content += panel('交付计划', info)
+        content += self.project_team(db, path, account, project, members)
+        stages = db.execute('''SELECT s.*, e.name AS owner_name FROM project_stages s
+            JOIN employees e ON e.id=s.owner_id WHERE s.project_id=? ORDER BY s.sequence''', (project['id'],))
+        for stage in stages:
+            stage_path = f'{path}/stages/{stage["id"]}'
+            body = self.task_editor(account, project, members, stage_path, stage)
+            milestones = db.execute('''SELECT m.*, e.name AS owner_name FROM project_milestones m
+                JOIN employees e ON e.id=m.owner_id WHERE m.stage_id=? ORDER BY m.due_on, m.id''', (stage['id'],))
+            milestone_path = stage_path + '/milestones'
+            for item in milestones:
+                body += self.task_editor(account, project, members, f'{milestone_path}/{item["id"]}', item, True)
+            if project['can_manage']:
+                body += self.task_editor(account, project, members, milestone_path, None, True)
+            content += panel(f'阶段 {stage["sequence"]} · {stage["name"]}', body)
+        content += self.history(db, 'projects', project['id'])
+        self.render(project['name'], content, account)
+
+    def project_team(self, db, path, account, project, members):
+        owner = project['owner_id']
+        others = [(key, name) for key, name in members.items() if key != owner]
+        content = '<p>' + ('、'.join(esc(name) for _, name in others) or '暂无其他成员。') + '</p>'
+        if project['can_manage']:
+            inputs = field('员工编号（支持跨部门）', 'number', limit=40)
+            content += form(path + '/members', inputs, '添加成员', account)
+            if others:
+                remove = select('移除成员', 'employee_id', others, blank='请选择成员')
+                content += '<details><summary>管理成员</summary>'
+                content += form(path + '/members/remove', remove, '移除成员', account) + '</details>'
+                count = len(projects.pending(db, project['id'], owner))
+                inputs = f'<input type="hidden" name="previous_owner_id" value="{owner}">'
+                inputs += select('新负责人', 'owner_id', others, blank='请选择成员')
+                inputs += select(f'原负责人未完成待办（{count} 项）', 'transfer',
+                                 [('1', '转交给新负责人'), ('0', '由原负责人继续处理')])
+                content += '<details><summary>变更项目负责人</summary>'
+                content += form(path + '/owner', inputs, '确认变更', account) + '</details>'
+        return panel('项目成员', content)
+
+    def task_editor(self, account, project, members, path, item, milestone=False):
+        label = '里程碑' if milestone else '阶段'
+        title = '新增里程碑'
+        options = dict(members)
+        if item:
+            owner = item['owner_id']
+            options.setdefault(owner, f'{item["owner_name"]}（原成员 #{owner}）')
+            title = f'负责人 {esc(options[owner])} · {projects.STATUSES[item["status"]]}'
+            if milestone:
+                title = f'里程碑 · {esc(item["name"])} · {item["due_on"]} · {title}'
+            if not project['can_manage'] and owner != account['employee_id']:
+                return f'<p>{title}</p>'
+        inputs = ''
+        if project['can_manage']:
+            inputs = field(label + '名称', 'name', item['name'] if item else '')
+            if milestone:
+                inputs += field('计划日期', 'due_on', item['due_on'] if item else '', kind='date')
+            inputs += select('负责人', 'owner_id', options.items(), item['owner_id'] if item else project['owner_id'])
+        inputs += select(label + '状态', 'status', projects.STATUSES.items(), item['status'] if item else 'planned')
+        button = '保存' + label if project['can_manage'] else '更新状态'
+        return f'<details><summary>{title}</summary>{form(path, inputs, button, account)}</details>'
+
     def options(self, db, table):
         if table == 'departments':
             query = 'SELECT d.id, b.name || \' / \' || d.name AS name FROM departments d JOIN branches b ON b.id=d.branch_id ORDER BY b.name,d.name'
@@ -403,6 +539,8 @@ class Handler(BaseHTTPRequestHandler):
             self.failure(400, str(error))
         except sales.RecordNotFound:
             self.failure(404, '找不到该商务记录。')
+        except projects.ProjectNotFound:
+            self.failure(404, '找不到该项目或交付事项。')
         except (ValueError, OverflowError):
             self.failure(400, '表单字段无效。')
         except sqlite3.IntegrityError:
@@ -448,6 +586,11 @@ class Handler(BaseHTTPRequestHandler):
             return '/login', ''
         if account['must_change']:
             return '/password', None
+        if match := re.fullmatch(r'/sales/contracts/([0-9]{1,18})/projects', path):
+            project_id = projects.create(db, account, int(match[1]), data)
+            return f'/projects/{project_id}', None
+        if path.startswith('/projects/'):
+            return self.save_project(db, account, path, data), None
         if path.startswith('/sales/'):
             return self.save_sales(db, account, path, data)
         if account['role'] != 'admin':
@@ -469,6 +612,36 @@ class Handler(BaseHTTPRequestHandler):
             self.save_account(db, employee_id, bool(match[2]), data, actor)
             return f'/employees/{employee_id}', None
         raise store.InputError('无效操作。')
+
+    def save_project(self, db, account, path, data):
+        if match := re.fullmatch(r'/projects/templates(?:/([0-9]{1,18}))?', path):
+            projects.save_template(db, account, data, int(match[1]) if match[1] else None)
+            return '/projects'
+        task = PROJECT_TASK.fullmatch(path)
+        match = task or re.fullmatch(PROJECT.pattern + r'(/members|/members/remove|/owner)?', path)
+        if not match:
+            raise projects.ProjectNotFound
+        project_id = int(match[1])
+        project = projects.get_visible(db, account, project_id)
+        if task:
+            event = '维护里程碑' if task[3] else '更新项目阶段'
+            detail = projects.save_task(db, account, project, data, int(task[2]),
+                                        int(task[4]) if task[4] else None, milestone=bool(task[3]))
+        else:
+            if not project['can_manage']:
+                raise PermissionError('需要项目管理权限。')
+            event, save = {
+                None: ('更新项目', projects.update_plan),
+                '/members': ('添加项目成员', projects.add_member),
+                '/members/remove': ('移除项目成员', projects.remove_member),
+                '/owner': ('变更项目负责人', projects.change_owner),
+            }[match[2]]
+            detail = save(db, project, data)
+        if detail:
+            store.audit(db, account['id'], event, 'projects', project_id, detail)
+        if not task and match[2] == '/owner' and not projects.visible(db, account, project_id=project_id):
+            return '/projects'
+        return f'/projects/{project_id}'
 
     def save_sales(self, db, account, path, data):
         scope = {row['id'] for row in store.employees_visible_to(db, account)}
