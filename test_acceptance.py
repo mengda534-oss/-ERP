@@ -145,8 +145,7 @@ class Acceptance(unittest.TestCase):
                       '阶段 线索 → 赢单', '金额 40000.00 → 50000.00', '管理员甲'):
             self.assertIn(label, self.sales_read('/audit', admin))
 
-    def test_sales_customer_scope_protects_the_entire_record_chain(self):
-        admin = self.sales_setup()
+    def team_cookies(self, admin):
         self.save('/catalog/departments', admin, name='销售部', branch_id=1)
         self.save('/catalog/departments', admin, name='财务部', branch_id=1)
         # Use the normal login page with pre-activated test accounts.
@@ -165,7 +164,11 @@ class Acceptance(unittest.TestCase):
             }))
             self.assertEqual(status, 303)
             cookies[username] = dict(headers)['Set-Cookie'].split(';')[0]
-        owner, manager, report, outside = (cookies[key] for key in ('owner', 'lead', 'report', 'outside'))
+        return (cookies['owner'], cookies['lead'], cookies['report'], cookies['outside'])
+
+    def test_sales_customer_scope_protects_the_entire_record_chain(self):
+        admin = self.sales_setup()
+        owner, manager, report, outside = self.team_cookies(admin)
         customer = self.save('/sales/customers', owner, name='权限样例客户')
         contact = self.save(customer + '/contacts', owner, name='联系人甲')
         opportunity = self.save(customer + '/opportunities', owner, name='样例商机', stage='won')
@@ -193,6 +196,102 @@ class Acceptance(unittest.TestCase):
         self.assertIn('节点甲', self.sales_read(payment, report))
         self.assertIn('节点甲', self.sales_read(payment, manager))
         self.assertIn('负责人 #3 → #4', self.sales_read('/audit', admin))
+
+    def make_contract(self, cookie):
+        customer = self.save('/sales/customers', cookie, name='青禾制造')
+        opportunity = self.save(customer + '/opportunities', cookie, name='排产系统', stage='won')
+        return self.save(opportunity + '/contracts', cookie, name='系统实施合同', terms='保密条款',
+                         amount='13579.12', currency='CNY', tax_rate='6',
+                         starts_on='2027-01-01', ends_on='2027-12-31')
+
+    def test_project_templates_plan_and_upgrade(self):
+        admin = self.sales_setup()
+        contract = self.make_contract(admin)
+        with store.transaction(self.db, write=True) as db:
+            for table in ('project_milestones', 'project_stages', 'project_members', 'projects', 'project_templates'):
+                db.execute(f'DROP TABLE {table}')
+        store.initialize(self.db)
+        self.assertIn('标准交付', self.sales_read(contract, admin))
+        for stages in ('  ', '启动\n 启动'):
+            self.assertEqual(self.submit('/projects/templates', admin, name='试点', stages=stages)[0], 400)
+        self.save('/projects/templates', admin, name='试点', stages='调研\r\n方案评审\r\n上线')
+        fields = dict(name='产线试点', planned_hours='125.25', status='active', template_id=2)
+        for invalid in ({'status': 'bad'}, {'template_id': 99}, {'planned_hours': '-2'}, {'planned_hours': '1.201'}):
+            self.assertEqual(self.submit(contract + '/projects', admin, **(fields | invalid))[0], 400)
+        project = self.save(contract + '/projects', admin, **fields)
+        self.assertIn(project, self.sales_read(contract, admin))
+        self.save('/projects/templates/2', admin, name='试点二期', stages='首次访谈\n交付评审')
+        store.initialize(self.db)
+        page = self.sales_read(project, admin)
+        for value in ('阶段 1 · 调研', '阶段 2 · 方案评审', '阶段 3 · 上线', '青禾制造', '系统实施合同', contract):
+            self.assertIn(value, page)
+        self.assertNotIn('首次访谈', page)
+        other = self.save(contract + '/projects', admin, **(fields | {'name': '二期'}))
+        self.assertIn('阶段 1 · 首次访谈', self.sales_read(other, admin))
+        self.save(project, admin, name='产线试点', planned_hours='150.5', status='paused')
+        self.assertIn('已暂停 · 计划 150.50 小时', self.sales_read('/projects', admin))
+        stage = project + '/stages/1'
+        self.assertEqual(self.submit(other + '/stages/1', admin, status='done')[0], 404)
+        milestone = dict(name='需求确认', due_on='2027-02-28', status='planned')
+        self.assertEqual(self.submit(stage + '/milestones', admin, **(milestone | {'due_on': '2027-02-29'}))[0], 400)
+        self.save(stage + '/milestones', admin, **milestone)
+        self.assertEqual(self.submit(project + '/stages/2/milestones/1', admin, status='done')[0], 404)
+        self.save(stage + '/milestones/1', admin, name='需求签字', due_on='2027-03-01', status='done')
+        self.assertIn('里程碑 · 需求签字 · 2027-03-01', self.sales_read(project, admin))
+
+    def test_project_cross_department_and_handover(self):
+        admin = self.sales_setup()
+        sales_owner, manager, report, outside = self.team_cookies(admin)
+        contract = self.make_contract(sales_owner)
+        fields = dict(name='设备交付', planned_hours='80', status='active', template_id=1)
+        self.assertEqual(self.submit(contract + '/projects', sales_owner, **fields)[0], 403)
+        self.assertEqual(self.submit(self.make_contract(outside) + '/projects', manager, **fields)[0], 404)
+        self.assertEqual(self.submit('/projects/templates', manager, name='模板', stages='开工')[0], 403)
+        project = self.save(contract + '/projects', manager, **fields)
+        other = self.save(contract + '/projects', manager, **(fields | {'name': '其他项目'}))
+        stage = project + '/stages/1'
+        self.assertNotIn('设备交付', self.sales_read('/projects', outside))
+        self.assertEqual(self.request('GET', project, cookie=outside)[0], 404)
+        self.assertEqual(self.submit(stage, outside, status='done')[0], 404)
+        self.assertEqual(self.request('POST', project + '/members', 'number=outside', manager)[0], 403)
+        self.save(project + '/members', manager, number='outside')
+        self.save(project + '/members', manager, number='report')
+        self.assertEqual(self.submit(project + '/members', manager, number='outside')[0], 400)
+        self.assertIn('设备交付', self.sales_read('/projects', outside))
+        page = self.sales_read(project, outside)
+        for value in ('保密条款', '13579.12', contract, '确认变更', '保存项目'):
+            self.assertNotIn(value, page)
+        for path in (contract, other, '/employees/2'):
+            self.assertEqual(self.request('GET', path, cookie=outside)[0], 404)
+        for path in (project, stage, project + '/members', project + '/owner', stage + '/milestones'):
+            self.assertEqual(self.submit(path, outside, status='done')[0], 403)
+        self.assertEqual(self.submit(stage, manager, owner_id=3, status='active')[0], 400)
+        self.save(stage, manager, status='done')
+        for name, owner_id, status in [('已签收', 2, 'done'), ('待调试', 2, 'active'), ('待核对', 4, 'planned')]:
+            self.save(stage + '/milestones', manager, name=name, owner_id=owner_id, status=status, due_on='2027-04-01')
+        task = stage + '/milestones/3'
+        self.assertEqual(self.submit(task, report, owner_id=2, status='done')[0], 403)
+        self.save(task, report, status='active')
+        self.assertEqual(self.submit(project + '/members/remove', manager, employee_id=4)[0], 400)
+        self.save(project + '/owner', manager, previous_owner_id=2, owner_id=5, transfer=1)
+        self.assertEqual(self.request('GET', project, cookie=manager)[0], 404)
+        page = self.sales_read(project, outside)
+        for value in ('已签收 · 2027-04-01 · 负责人 lead（原成员 #2） · 已完成',
+                      '待调试 · 2027-04-01 · 负责人 outside · outside · 进行中',
+                      '待核对 · 2027-04-01 · 负责人 report · report · 进行中',
+                      '转交未完成待办 3 项', '变更项目负责人', '负责人 #2 lead · lead → #5 outside · outside'):
+            self.assertIn(value, page)
+        self.assertIn('变更项目负责人', self.sales_read('/audit', admin))
+        self.assertEqual(self.submit(project + '/owner', admin, previous_owner_id=2, owner_id=4, transfer=1)[0], 400)
+        self.save(project + '/owner', admin, previous_owner_id=5, owner_id=4, transfer=0)
+        self.assertIn('原负责人作为成员继续处理 3 项待办', self.sales_read(project, outside))
+        self.assertEqual(self.submit(project + '/members', outside, number='owner')[0], 403)
+        self.save(stage + '/milestones/2', outside, status='done')
+        for i in (2, 3):
+            self.save(project + f'/stages/{i}', outside, status='done')
+        self.save(project + '/members/remove', report, employee_id=5)
+        self.assertEqual(self.request('GET', project, cookie=outside)[0], 404)
+        self.assertIn('设备交付', self.sales_read(project, manager))
 
     def test_upgrade_preserves_existing_accounts_and_records(self):
         old_db = Path(self.tmp.name) / 'legacy.sqlite3'
