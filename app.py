@@ -1,4 +1,4 @@
-"""Wood ERP organization and account web application."""
+"""Wood ERP organization, account, and commercial web application."""
 import argparse
 from datetime import datetime
 import html
@@ -12,12 +12,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+import sales
 import store
 
 ROOT = Path(__file__).resolve().parent
 LOG = logging.getLogger(__name__)
 DUMMY_HASH = '00' * 16 + ':' + '00' * 32
 CATALOGS = {'branches': '分支机构', 'departments': '部门', 'positions': '岗位'}
+SALES_RECORD = re.compile(r'/sales/(' + '|'.join(sales.LABELS) + r')/([0-9]{1,18})')
+SALES_CREATE = re.compile(SALES_RECORD.pattern + r'/(' + '|'.join(sales.PARENTS) + r')')
 
 
 def esc(value):
@@ -52,7 +55,7 @@ def layout(title, content, account=None):
     nav = ''
     if account:
         audit_link = '<a href="/audit">操作审计</a>' if account['role'] == 'admin' else ''
-        nav = (f'<nav><a href="/">人员目录</a>{audit_link}<a href="/password">修改密码</a>'
+        nav = (f'<nav><a href="/">人员目录</a><a href="/sales">客户与商机</a>{audit_link}<a href="/password">修改密码</a>'
                f'{form("/logout", "", "退出", account)}'
                f'<span>{esc(account["name"])} · {store.ROLES[account["role"]]}</span></nav>')
     return (f'<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
@@ -152,6 +155,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.home(db, account)
             elif path == '/audit' and account['role'] == 'admin':
                 self.audit_page(db, account)
+            elif path == '/sales' or SALES_RECORD.fullmatch(path):
+                self.sales_page(db, account, path)
             elif match := re.fullmatch(r'/employees/([0-9]{1,18})', path):
                 self.employee_page(db, account, int(match[1]))
             else:
@@ -197,7 +202,7 @@ class Handler(BaseHTTPRequestHandler):
             FROM audit a LEFT JOIN accounts ac ON ac.id=a.actor_id
             LEFT JOIN employees e ON e.id=ac.employee_id ORDER BY a.id DESC LIMIT 500""").fetchall()
         labels = {'accounts': '账号', 'employees': '员工', 'branches': '分支机构',
-                  'departments': '部门', 'positions': '岗位', 'company': '企业'}
+                  'departments': '部门', 'positions': '岗位', 'company': '企业', **sales.LABELS}
         records = ''.join(
             '<tr><td>' + esc(datetime.fromtimestamp(row['at']).astimezone().strftime('%Y-%m-%d %H:%M:%S')) + '</td>'
             + '<td>' + esc(row['actor_name'] + (f"（{row['actor_username']}）" if row['actor_username'] else '')) + '</td>'
@@ -208,6 +213,126 @@ class Handler(BaseHTTPRequestHandler):
                  '<th>操作</th><th>对象</th><th>变更摘要</th></tr></thead><tbody>'
                  + (records or '<tr><td colspan="5">暂无审计记录</td></tr>') + '</tbody></table></div>')
         self.render('操作审计', panel('最近 500 条操作记录', table), account)
+
+    def sales_page(self, db, account, path):
+        scope = {row['id']: f'{row["number"]} · {row["name"]}' for row in store.employees_visible_to(db, account)}
+        if path == '/sales':
+            entries = [(row, scope[row['owner_id']]) for row in sales.customers_visible(db, scope)]
+            content = panel('客户列表', self.sales_links('customers', entries))
+            inputs = self.sales_fields('customers', scope, account['employee_id'])
+            content += panel('新增客户', form('/sales/customers', inputs, '新增客户', account))
+            self.render('客户与商机', content, account)
+            return
+
+        table, record_id = SALES_RECORD.fullmatch(path).groups()
+        try:
+            row = sales.get_visible(db, scope, table, int(record_id))
+        except sales.RecordNotFound:
+            self.failure(404, '找不到该商务记录。')
+            return
+        crumbs = ['<a href="/sales">客户与商机</a>']
+        parent_table, child = table, row
+        parents = []
+        while parent_table in sales.PARENTS:
+            parent_table, key = sales.PARENTS[parent_table]
+            child = sales.get_visible(db, scope, parent_table, child[key])
+            parents.append(f'<a href="/sales/{parent_table}/{child["id"]}">{esc(child["name"])}</a>')
+        crumbs.extend(reversed(parents))
+        content = '<p class="breadcrumbs">' + ' / '.join(crumbs) + '</p>'
+        label = sales.LABELS[table]
+        if table in ('quotes', 'contracts'):
+            net, tax = sales.tax_amounts(row['amount_cents'], row['tax_bps'])
+            content += (f'<p>未税金额 {sales.money(net)} {esc(row["currency"])} · '
+                        f'税额 {sales.money(tax)} {esc(row["currency"])}</p>')
+        inputs = self.sales_fields(table, scope, account['employee_id'], row)
+        content += panel(f'{label}资料', form(path, inputs, '保存', account))
+        for child_table, (parent_table, _) in sales.PARENTS.items():
+            if parent_table == table:
+                content += self.sales_children(db, account, table, row, child_table)
+        history = db.execute('''SELECT a.at, a.event, a.detail, COALESCE(e.name, '系统') AS actor
+            FROM audit a LEFT JOIN accounts ac ON ac.id=a.actor_id
+            LEFT JOIN employees e ON e.id=ac.employee_id
+            WHERE a.entity=? AND a.entity_id=? ORDER BY a.id DESC''', (table, row['id']))
+        entries = ''.join(f'<li><strong>{esc(item["event"])}</strong> · {esc(item["actor"])} · '
+                          f'<time>{datetime.fromtimestamp(item["at"]):%Y-%m-%d %H:%M:%S}</time>'
+                          f'<p>{esc(item["detail"])}</p></li>' for item in history)
+        content += panel('变更历史', f'<ul class="sales-history">{entries}</ul>' if entries else '<p>暂无变更。</p>')
+        self.render(f'{label} · {row["name"]}', content, account)
+
+    def sales_links(self, table, entries):
+        items = ''.join(f'<li><a href="/sales/{table}/{row["id"]}">{esc(row["name"])}</a>'
+                        f'<span>{esc(summary)}</span></li>' for row, summary in entries)
+        return f'<ul class="people">{items}</ul>' if items else '<p>暂无记录。</p>'
+
+    def sales_children(self, db, account, table, row, child_table):
+        records = sales.children(db, child_table, row['id'])
+        if child_table == 'contacts':
+            entries = [(child, ' · '.join(filter(None, (child['position'], child['phone'], child['email']))))
+                       for child in records]
+        elif child_table == 'opportunities':
+            entries = [(child, sales.STAGES[child['stage']]) for child in records]
+        elif child_table == 'payment_milestones':
+            entries = [(child, f'{child["due_on"]} · {sales.money(child["amount_cents"])} {row["currency"]}')
+                       for child in records]
+        else:
+            entries = [(child, f'{sales.money(child["amount_cents"])} {child["currency"]} · '
+                       + (sales.QUOTE_STATUSES[child['status']] if child_table == 'quotes' else child['ends_on']))
+                       for child in records]
+        content = self.sales_links(child_table, entries)
+        label = sales.LABELS[child_table]
+        can_create = True
+        if child_table == 'payment_milestones':
+            remaining = row['amount_cents'] - sum(child['amount_cents'] for child in records)
+            content += f'<p>尚未分配 {sales.money(remaining)} {esc(row["currency"])}</p>'
+            can_create = remaining > 0
+        if child_table == 'contracts' and row['stage'] != 'won':
+            content += '<p>商机标记为赢单后可新增合同。</p>'
+            can_create = False
+        if can_create:
+            inputs = self.sales_fields(child_table)
+            path = f'/sales/{table}/{row["id"]}/{child_table}'
+            content += f'<details><summary>新增{label}</summary>{form(path, inputs, "新增" + label, account)}</details>'
+        return panel(label, content)
+
+    def sales_fields(self, table, scope=None, viewer_id=None, row=None):
+        def get(key, default=''):
+            return row[key] if row else default
+
+        def input_field(key, label=None, **options):
+            return field(label or sales.FIELD_LABELS[key], key, get(key), **options)
+
+        def textarea(key, limit):
+            return (f'<label class="wide-field">{sales.FIELD_LABELS[key]}<textarea name="{key}" '
+                    f'maxlength="{limit}" rows="3">{esc(get(key))}</textarea></label>')
+
+        inputs = input_field('name', f'{sales.LABELS[table]}名称')
+        if table == 'customers' and len(scope) > 1:
+            inputs += select('负责人', 'owner_id', list(scope.items()), get('owner_id', viewer_id))
+        if table in ('customers', 'opportunities'):
+            inputs += textarea('notes', 1000)
+        if table == 'contacts':
+            inputs += input_field('position', required=False)
+            inputs += input_field('phone', kind='tel', required=False, limit=40)
+            inputs += input_field('email', kind='email', required=False, limit=120)
+        if table == 'opportunities':
+            inputs += select('商机阶段', 'stage', list(sales.STAGES.items()), get('stage', 'lead'))
+        if table in ('quotes', 'contracts', 'payment_milestones'):
+            amount = sales.money(row['amount_cents']) if row else ''
+            label = '金额' if table == 'payment_milestones' else '含税金额'
+            inputs += field(label, 'amount', amount, limit=15)
+        if table in ('quotes', 'contracts'):
+            inputs += field('币种', 'currency', get('currency', 'CNY'), limit=3)
+            inputs += field('税率（%）', 'tax_rate', sales.money(get('tax_bps', 0)), limit=6)
+        if table == 'quotes':
+            inputs += select('报价状态', 'status', list(sales.QUOTE_STATUSES.items()), get('status', 'draft'))
+            inputs += input_field('valid_until', kind='date', required=False)
+        elif table == 'contracts':
+            inputs += input_field('number', required=False)
+            inputs += input_field('starts_on', kind='date') + input_field('ends_on', kind='date')
+            inputs += textarea('terms', 1500)
+        elif table == 'payment_milestones':
+            inputs += input_field('due_on', kind='date')
+        return inputs
 
     def options(self, db, table):
         if table == 'departments':
@@ -276,6 +401,8 @@ class Handler(BaseHTTPRequestHandler):
             self.failure(403, str(error))
         except store.InputError as error:
             self.failure(400, str(error))
+        except sales.RecordNotFound:
+            self.failure(404, '找不到该商务记录。')
         except (ValueError, OverflowError):
             self.failure(400, '表单字段无效。')
         except sqlite3.IntegrityError:
@@ -321,6 +448,8 @@ class Handler(BaseHTTPRequestHandler):
             return '/login', ''
         if account['must_change']:
             return '/password', None
+        if path.startswith('/sales/'):
+            return self.save_sales(db, account, path, data)
         if account['role'] != 'admin':
             raise PermissionError('只有管理员可以执行此操作。')
         if path == '/company':
@@ -340,6 +469,22 @@ class Handler(BaseHTTPRequestHandler):
             self.save_account(db, employee_id, bool(match[2]), data, actor)
             return f'/employees/{employee_id}', None
         raise store.InputError('无效操作。')
+
+    def save_sales(self, db, account, path, data):
+        scope = {row['id'] for row in store.employees_visible_to(db, account)}
+        if path == '/sales/customers':
+            table = 'customers'
+            record_id = sales.save(db, account, scope, table, data)
+        elif match := SALES_RECORD.fullmatch(path):
+            table = match[1]
+            record_id = sales.save(db, account, scope, table, data, record_id=int(match[2]))
+        elif (match := SALES_CREATE.fullmatch(path)) and sales.PARENTS[match[3]][0] == match[1]:
+            table = match[3]
+            record_id = sales.save(db, account, scope, table, data, parent_id=int(match[2]))
+        else:
+            raise sales.RecordNotFound
+        # A manager can only transfer within the current visible employee scope.
+        return f'/sales/{table}/{record_id}', None
 
     def save_catalog(self, db, table, target, data, actor):
         name = store.required_text(data.get('name', ''), '名称')
