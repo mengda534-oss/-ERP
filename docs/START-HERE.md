@@ -4,12 +4,12 @@
 
 ## 怎么开始
 
-每次只处理一张卡。初始交接为 ERP 01～05 已完成，ARCH 01 交付本套文档，下一张是 **[ARCH 02 · 前后端工程初始化](TASKS.md#arch-02)**。之后从表中选择前置 PR 均已合入且尚未完成的第一项。多人或多个对话同时开发时，先查已有分支和 PR，避免重复。
+每次只处理一张卡。初始交接为 ERP 01～05 已完成，ARCH 01 交付本套文档，ARCH 02 交付前后端工程。请从表中选择前置 PR 均已合入且尚未完成的第一项。多人或多个对话同时开发时，先查已有分支和 PR，避免重复。
 
 把下面这段复制给新对话，后续只需更换第一行的编号。
 
 ~~~text
-本次只完成 ARCH 02。先读 docs/START-HERE.md 和 docs/TASKS.md 对应任务卡，按卡片的设计链接读取相关章节，用 docs/ARCHITECTURE.md 核对全局约定。查看对应 GitHub Issue、前置 PR 和当前改动。
+本次只完成 ARCH 03（GitHub #19）。先读 docs/START-HERE.md 和 docs/TASKS.md 对应任务卡，按卡片的设计链接读取相关章节，用 docs/ARCHITECTURE.md 核对全局约定。查看对应 GitHub Issue、前置 PR 和当前改动。
 从最新 architecture/v2 创建任务分支，已有任务分支则接续。按工单实现并测试，写中文学习笔记，创建目标为 architecture/v2 的 PR，验收和检查通过后合入该集成分支，确认工单状态。
 最后告诉我改了什么、验证结果、PR、未解决事项和下一段可复制的提示词。完成本卡后停下，后续任务另开对话。
 ~~~
@@ -31,6 +31,8 @@
 ## 分支和交接
 
 [ARCH 01 学习笔记 · 跟踪一次工时提交与回退演练](learning/ARCH-01.md)
+
+[ARCH 02 启动与验收 · 从 Vue 检查 FastAPI 状态](learning/ARCH-02.md)
 
 - `v0.5.0` 指向 [6ac74f6](https://github.com/mengda534-oss/-ERP/commit/6ac74f6a8dc3eead71bfc3aa955b82088b456ebd)，固定旧版的代码和 9 项测试基准。旧版仓库根目录运行 `python -m unittest -v`，测试使用临时数据库。
 - `main` 保存稳定版。`architecture/v2` 汇集已通过验收的架构任务。任务分支负责单次改动，例如 `arch-02-bootstrap` → `architecture/v2`。如当前位于 main，可以用 `git show origin/architecture/v2:docs/START-HERE.md` 查看本文件。
