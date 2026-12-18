@@ -8,6 +8,12 @@
 
 **[版本归档与架构设计 · #17](https://github.com/mengda534-oss/-ERP/issues/17)**
 
+### 设计与交接
+
+[选型取舍](ARCHITECTURE.md#选型依据与取舍) · [旧版验收映射](design/TESTING.md#新旧验收映射)
+
+以 v0.5.0 和 9 个旧版场景为基准。交给 ARCH 02 的内容包括工程根目录约定、健康检查路径、命名方式及最小 CI 验收。
+
 ### 目标
 
 固定 ERP 05 的业务基准和回退点，让后续每个任务能从一段独立对话启动。
@@ -31,6 +37,12 @@
 ## ARCH 02
 
 **[前后端工程初始化 · #18](https://github.com/mengda534-oss/-ERP/issues/18)**
+
+### 设计与交接
+
+[前端入口](design/FRONTEND.md#应用入口) · [后端分层](design/BACKEND.md#目录和调用边界) · [端口](design/DEPLOYMENT.md#两条访问路径) · [CI](design/TESTING.md#github-actions)
+
+先在 backend 交付 GET /api/v1/health，再由 frontend 的 api/client.ts 调用。记录两端的启动位置、锁文件、代理配置、成功响应和失败界面。交给 03 的是配置入口和测试命令，交给 04 的是路由出口与请求封装。
 
 ### 目标
 
@@ -56,6 +68,12 @@
 
 **[PostgreSQL 模型与版本迁移 · #19](https://github.com/mengda534-oss/-ERP/issues/19)**
 
+### 设计与交接
+
+[逐表映射](design/DATABASE.md#逐表映射) · [并发控制](design/DATABASE.md#事务与并发) · [服务配置](design/DEPLOYMENT.md#服务与配置)
+
+从 02 的配置读取数据库连接，建立同步 Session、首版 Alembic 迁移、测试库和 /api/v1/ready。交付实际版本号、建库命令、模型清单、事务接口与测试夹具，标出旧会话等映射例外。
+
 ### 目标
 
 建立可重复初始化的 PostgreSQL 数据库，固定新旧数据映射。
@@ -79,6 +97,12 @@
 ## ARCH 04
 
 **[前端布局与交互规范 · #20](https://github.com/mengda534-oss/-ERP/issues/20)**
+
+### 设计与交接
+
+[菜单和组件](design/FRONTEND.md#导航和页面) · [移动端与错误](design/FRONTEND.md#错误与移动端) · [会话契约](design/BACKEND.md#会话与错误)
+
+在 02 的页面骨架上接入布局和通用表单。用测试身份验证角色菜单与加载、空态和失败恢复。交给 05 的内容包括当前用户类型、路由元数据、页面访问守卫及表单错误约定。
 
 ### 目标
 
@@ -104,6 +128,12 @@
 
 **[认证、会话与数据权限 · #21](https://github.com/mengda534-oss/-ERP/issues/21)**
 
+### 设计与交接
+
+[会话与错误](design/BACKEND.md#会话与错误) · [角色、范围和动作](design/BUSINESS.md#角色与数据权限) · [事务](design/DATABASE.md#事务与并发)
+
+把 03 的账号和会话实体接到 04 的登录及路由守卫。提交可信来源、会话过期、CSRF、强制改密和撤销的接口证据。给 06～09 提供身份依赖、数据过滤入口、测试账号和能力清单。
+
 ### 目标
 
 跑通首次初始化、登录、改密、退出与跨部门权限。
@@ -127,6 +157,12 @@
 ## ARCH 06
 
 **[迁移 ERP 01～02 组织、账号与审计 · #22](https://github.com/mengda534-oss/-ERP/issues/22)**
+
+### 设计与交接
+
+[权限矩阵](design/BUSINESS.md#角色与数据权限) · [组织表映射](design/DATABASE.md#逐表映射) · [验收映射](design/TESTING.md#新旧验收映射)
+
+在 05 的会话上验证组织调整后的动态范围。交付员工选择接口、汇报关系查询、审计追加和查询入口，以及后续可复用的跨部门测试数据。
 
 ### 目标
 
@@ -152,6 +188,12 @@
 
 **[迁移 ERP 03 客户商务 · #23](https://github.com/mengda534-oss/-ERP/issues/23)**
 
+### 设计与交接
+
+[商务链](design/BUSINESS.md#商务到交付) · [类型与精度](design/DATABASE.md#类型与约束) · [并发样例](design/TESTING.md#并发样例)
+
+使用 06 的员工范围过滤客户链。交付含税拆分、合同和付款节点约束的测试与一份赢单合同夹具，供 08 验证合同建项及商务字段隔离。
+
 ### 目标
 
 复现客户到合同付款节点的整条业务链。
@@ -175,6 +217,12 @@
 ## ARCH 08
 
 **[迁移 ERP 04 项目与交接 · #24](https://github.com/mengda534-oss/-ERP/issues/24)**
+
+### 设计与交接
+
+[项目交接](design/BUSINESS.md#商务到交付) · [路由清单](design/BACKEND.md#路由清单) · [并发样例](design/TESTING.md#并发样例)
+
+使用 07 的合同和跨部门账号完成从建项到转交的流程。交给 09 的是本人参与项目查询、当前负责人判断、任务交接前后可见范围样例。
 
 ### 目标
 
@@ -200,6 +248,12 @@
 
 **[迁移 ERP 05 周工时与审批 · #25](https://github.com/mengda534-oss/-ERP/issues/25)**
 
+### 设计与交接
+
+[工时页面](design/FRONTEND.md#工时编辑与审批) · [JSON 样例](design/BACKEND.md#工时契约示例) · [状态与汇总](design/BUSINESS.md#审批状态) · [并发控制](design/DATABASE.md#事务与并发)
+
+基于 08 的项目权限把前后端按同一组示例联调。交给 10 的内容包括已核准视图结果和审核历史，给 ERP 06 保留通用决定记录与版本冲突处理方法。
+
 ### 目标
 
 保留周工时、月汇总与成本输入的原有规则。
@@ -223,6 +277,12 @@
 ## ARCH 10
 
 **[SQLite 数据迁移演练与对账 · #26](https://github.com/mengda534-oss/-ERP/issues/26)**
+
+### 设计与交接
+
+[演练顺序](design/DATABASE.md#结构迁移与数据演练) · [切换和回退](design/DEPLOYMENT.md#备份与切换)
+
+接收 03 的映射和 06～09 的虚拟业务样例。提交脱敏的逐表数量、重复键、金额和工时差异、重跑结果与恢复记录。向 11 交付可自动运行的演练入口。
 
 ### 目标
 
@@ -248,6 +308,12 @@
 
 **[自动化测试与持续集成 · #27](https://github.com/mengda534-oss/-ERP/issues/27)**
 
+### 设计与交接
+
+[9 项映射](design/TESTING.md#新旧验收映射) · [并发样例](design/TESTING.md#并发样例) · [流水线](design/TESTING.md#github-actions)
+
+在 02 的最小检查上汇总前序测试，固定测试数据和构建产物。交付通过的 Actions 运行链接、失败排查步骤和可供 12 在同一提交上复现的命令。
+
 ### 目标
 
 让每个后续 PR 自动验证旧版业务等价性及新架构质量。
@@ -271,6 +337,12 @@
 ## ARCH 12
 
 **[容器部署与架构验收 · #28](https://github.com/mengda534-oss/-ERP/issues/28)**
+
+### 设计与交接
+
+[部署拓扑](design/DEPLOYMENT.md#两条访问路径) · [启动与排查](design/DEPLOYMENT.md#启动与排查) · [测量清单](design/TESTING.md#性能与现场验收)
+
+在 11 验证的提交上演练启动、升级、故障恢复和设备访问。记录实际镜像、迁移版本、证书、资源测量和剩余现场项，随集成总 PR 交接给 ERP 06。
 
 ### 目标
 
@@ -300,11 +372,15 @@
 
 ### ERP 06
 
+[审批路径](design/BUSINESS.md#采购与费用) · [并发测试](design/TESTING.md#并发样例)
+
 [ERP 06: 采购与费用审批 · #7](https://github.com/mengda534-oss/-ERP/issues/7)
 
 沿用 ARCH 09 的版本校验和审计能力。单据区分项目直接支出与公司公共支出，保存提交时类别、金额和门槛规则快照。经理初审，超过门槛追加管理员复核。验证门槛下、等于、超过三种金额，以及本人禁批、退回重提、重复审批和并发终审。仅终审通过的项目支出进入项目成本。
 
 ### ERP 07
+
+[结算样例](design/BUSINESS.md#结算与成本报表) · [幂等事务](design/DATABASE.md#事务与并发)
 
 [ERP 07: 开票、应收应付与收付款 · #8](https://github.com/mengda534-oss/-ERP/issues/8)
 
@@ -312,11 +388,15 @@
 
 ### ERP 08
 
+[成本来源和签认项](design/BUSINESS.md#结算与成本报表) · [工时口径](design/BUSINESS.md#审批状态)
+
 [ERP 08: 项目成本与毛利计算 · #9](https://github.com/mengda534-oss/-ERP/issues/9)
 
 复用 ARCH 09 核准工时和 ERP 06 终审项目成本，关联 ERP 07 的业务数据。记录岗位费率适用期和计算依据，保留来源明细。测试跨期调价、退回记录排除、项目与公共支出隔离、不同币种隔离。对照财务签认样例逐笔核验，保留原工单列出的开工条件。
 
 ### ERP 09
+
+[汇总与下钻](design/BUSINESS.md#结算与成本报表) · [页面与组件](design/FRONTEND.md#导航和页面)
 
 [ERP 09: 经营报表 · #10](https://github.com/mengda534-oss/-ERP/issues/10)
 
@@ -324,17 +404,23 @@
 
 ### ERP 10
 
+[导入预检](design/BUSINESS.md#数据交换与提醒) · [错误定位](design/BACKEND.md#会话与错误)
+
 [ERP 10: 表格导入导出 · #11](https://github.com/mengda534-oss/-ERP/issues/11)
 
 基于同一业务服务和数据范围实现表格模板、预检、确认导入、错误行下载与导出。标明模板版本、列名、行号、字段、重复处理和提交范围。用虚拟数据验证重试不会重复入库、权限及金额日期精度，并核对导出结果。
 
 ### ERP 11
 
+[附件授权](design/BUSINESS.md#数据交换与提醒) · [备份及恢复](design/DEPLOYMENT.md#备份与切换)
+
 [ERP 11: 业务附件与备份恢复 · #12](https://github.com/mengda534-oss/-ERP/issues/12)
 
 沿用 Compose 持久卷与业务记录授权。附件 API 校验关联记录、大小及访问权限，数据库保存元数据和校验信息。采用 PostgreSQL 一致性备份与配套附件清单，验证每日执行、30 天保留、手动备份、失败可见及全新环境恢复后的数量与内容校验。
 
 ### ERP 12
+
+[启动排查](design/DEPLOYMENT.md#启动与排查) · [现场验收](design/TESTING.md#性能与现场验收)
 
 [ERP 12: 提醒、自动启动与运行验收 · #13](https://github.com/mengda534-oss/-ERP/issues/13)
 
