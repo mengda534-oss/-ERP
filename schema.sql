@@ -9,3 +9,71 @@ CREATE INDEX IF NOT EXISTS employee_manager ON employees(manager_id);
 CREATE TABLE IF NOT EXISTS accounts(id INTEGER PRIMARY KEY,employee_id INTEGER NOT NULL UNIQUE REFERENCES employees(id),username TEXT NOT NULL COLLATE NOCASE UNIQUE,password_hash TEXT NOT NULL,role TEXT NOT NULL CHECK(role IN('employee','manager','admin')),enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN(0,1)),must_change INTEGER NOT NULL DEFAULT 1 CHECK(must_change IN(0,1)));
 CREATE TABLE IF NOT EXISTS sessions(token_hash TEXT PRIMARY KEY,account_id INTEGER NOT NULL REFERENCES accounts(id),csrf TEXT NOT NULL,expires INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY,at INTEGER NOT NULL,actor_id INTEGER REFERENCES accounts(id),event TEXT NOT NULL,entity TEXT NOT NULL,entity_id INTEGER,detail TEXT NOT NULL DEFAULT '');
+
+CREATE TABLE IF NOT EXISTS customers (
+    id INTEGER PRIMARY KEY,
+    owner_id INTEGER NOT NULL REFERENCES employees(id),
+    name TEXT NOT NULL,
+    notes TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS customers_owner ON customers(owner_id);
+
+CREATE TABLE IF NOT EXISTS contacts (
+    id INTEGER PRIMARY KEY,
+    customer_id INTEGER NOT NULL REFERENCES customers(id),
+    name TEXT NOT NULL,
+    position TEXT NOT NULL DEFAULT '',
+    phone TEXT NOT NULL DEFAULT '',
+    email TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS contacts_customer ON contacts(customer_id);
+
+CREATE TABLE IF NOT EXISTS opportunities (
+    id INTEGER PRIMARY KEY,
+    customer_id INTEGER NOT NULL REFERENCES customers(id),
+    name TEXT NOT NULL,
+    stage TEXT NOT NULL CHECK(stage IN ('lead','following','negotiating','won','lost')),
+    notes TEXT NOT NULL DEFAULT '',
+    UNIQUE(id, customer_id)
+);
+CREATE INDEX IF NOT EXISTS opportunities_customer ON opportunities(customer_id);
+
+CREATE TABLE IF NOT EXISTS quotes (
+    id INTEGER PRIMARY KEY,
+    customer_id INTEGER NOT NULL REFERENCES customers(id),
+    opportunity_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    amount_cents INTEGER NOT NULL CHECK(amount_cents >= 0),
+    currency TEXT NOT NULL,
+    tax_bps INTEGER NOT NULL CHECK(tax_bps BETWEEN 0 AND 10000),
+    status TEXT NOT NULL CHECK(status IN ('draft','sent','accepted','rejected')),
+    valid_until TEXT NOT NULL DEFAULT '',
+    FOREIGN KEY(opportunity_id, customer_id) REFERENCES opportunities(id, customer_id)
+);
+CREATE INDEX IF NOT EXISTS quotes_opportunity ON quotes(opportunity_id);
+
+CREATE TABLE IF NOT EXISTS contracts (
+    id INTEGER PRIMARY KEY,
+    customer_id INTEGER NOT NULL REFERENCES customers(id),
+    opportunity_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    number TEXT NOT NULL DEFAULT '',
+    amount_cents INTEGER NOT NULL CHECK(amount_cents > 0),
+    currency TEXT NOT NULL,
+    tax_bps INTEGER NOT NULL CHECK(tax_bps BETWEEN 0 AND 10000),
+    starts_on TEXT NOT NULL,
+    ends_on TEXT NOT NULL CHECK(ends_on >= starts_on),
+    terms TEXT NOT NULL DEFAULT '',
+    FOREIGN KEY(opportunity_id, customer_id) REFERENCES opportunities(id, customer_id)
+);
+CREATE INDEX IF NOT EXISTS contracts_opportunity ON contracts(opportunity_id);
+
+CREATE TABLE IF NOT EXISTS payment_milestones (
+    id INTEGER PRIMARY KEY,
+    contract_id INTEGER NOT NULL REFERENCES contracts(id),
+    name TEXT NOT NULL,
+    due_on TEXT NOT NULL,
+    amount_cents INTEGER NOT NULL CHECK(amount_cents > 0)
+);
+CREATE INDEX IF NOT EXISTS payment_milestones_contract ON payment_milestones(contract_id);
+CREATE INDEX IF NOT EXISTS audit_entity ON audit(entity, entity_id, id);

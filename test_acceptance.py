@@ -76,4 +76,140 @@ class Acceptance(unittest.TestCase):
                 store.update_account(db,db.execute('SELECT * FROM accounts WHERE id=1').fetchone(),'admin','employee',0,1)
             self.assertFalse(store.verify_password('short','00'*16+':'+'00'*32))
 
+    def sales_setup(self):
+        status, headers, _ = self.request('POST', '/setup', urlencode({
+            'name': '管理员甲', 'username': 'admin', 'password': 'AdminPassword2026!',
+        }))
+        self.assertEqual(status, 303)
+        return dict(headers)['Set-Cookie'].split(';')[0]
+
+    def sales_read(self, path, cookie):
+        status, _, body = self.request('GET', path, cookie=cookie)
+        self.assertEqual(status, 200, body)
+        return body
+
+    def submit(self, path, cookie, **values):
+        body = self.sales_read('/', cookie)
+        csrf = body.split('name="csrf" value="', 1)[1].split('"', 1)[0]
+        return self.request('POST', path, self.form(csrf, **values), cookie)
+
+    def save(self, path, cookie, **values):
+        status, headers, body = self.submit(path, cookie, **values)
+        self.assertEqual(status, 303, body)
+        return dict(headers)['Location']
+
+    def test_sales_flow_and_audit(self):
+        admin = self.sales_setup()
+        customer = self.save('/sales/customers', admin, name='青禾制造')
+        contact = self.save(customer + '/contacts', admin, name='张经理', phone='12345678')
+        self.save(contact, admin, name='张经理', position='采购主管', email='buyer@example.test')
+        self.assertIn('buyer@example.test', self.sales_read(customer, admin))
+
+        opportunity = self.save(customer + '/opportunities', admin, name='数字化项目', stage='lead')
+        draft = dict(name='实施报价', amount='113000.00', currency='CNY', tax_rate='13',
+                     status='draft', valid_until='2027-01-15')
+        quote = self.save(opportunity + '/quotes', admin, **draft)
+        self.save(quote, admin, **(draft | {'status': 'sent'}))
+        quote_page = self.sales_read(quote, admin)
+        for value in (customer, opportunity, '青禾制造', '数字化项目', '100000.00 CNY',
+                      '13000.00 CNY', '状态 草稿 → 已发送'):
+            self.assertIn(value, quote_page)
+
+        fields = dict(name='实施合同', number='HT-001', amount='113000.00', currency='CNY',
+                      tax_rate='13', starts_on='2027-01-01', ends_on='2027-06-30',
+                      terms='按里程碑交付\n验收后付款')
+        status, _, body = self.submit(opportunity + '/contracts', admin, **fields)
+        self.assertEqual(status, 400)
+        self.assertIn('赢单', body)
+        self.save(opportunity, admin, name='数字化项目', stage='won')
+
+        for invalid in ({'tax_rate': '101'}, {'amount': '113000.001'}, {'ends_on': '2026-02-29'},
+                        {'ends_on': '2026-12-31'}, {'currency': '人民币'}):
+            with self.subTest(invalid=invalid):
+                self.assertEqual(self.submit(opportunity + '/contracts', admin, **(fields | invalid))[0], 400)
+        contract = self.save(opportunity + '/contracts', admin, **fields)
+        first = self.save(contract + '/payment_milestones', admin,
+                          name='首付款', amount='40000', due_on='2027-01-15')
+        self.save(first, admin, name='首付款', amount='50000', due_on='2027-01-15')
+        self.assertEqual(self.submit(contract + '/payment_milestones', admin,
+                                     name='超额尾款', amount='63000.01', due_on='2027-07-15')[0], 400)
+        self.save(contract + '/payment_milestones', admin, name='验收尾款', amount='63000', due_on='2027-07-15')
+        self.assertEqual(self.submit(contract, admin, **(fields | {'amount': '112999.99'}))[0], 400)
+        self.assertEqual(self.submit(contract, admin, **(fields | {'currency': 'USD'}))[0], 400)
+        self.assertEqual(self.submit(opportunity, admin, name='数字化项目', stage='lost')[0], 400)
+        page = self.sales_read(contract, admin)
+        for value in (customer, opportunity, 'HT-001', '113000.00', '2027-01-01', '2027-06-30',
+                      '按里程碑交付\n验收后付款', '首付款', '50000.00', '验收尾款', '63000.00', '尚未分配 0.00'):
+            self.assertIn(value, page)
+        for label in ('创建联系人', '更新联系人', '创建报价', '更新报价', '创建合同',
+                      '阶段 线索 → 赢单', '金额 40000.00 → 50000.00', '管理员甲'):
+            self.assertIn(label, self.sales_read('/audit', admin))
+
+    def test_sales_customer_scope_protects_the_entire_record_chain(self):
+        admin = self.sales_setup()
+        self.save('/catalog/departments', admin, name='销售部', branch_id=1)
+        self.save('/catalog/departments', admin, name='财务部', branch_id=1)
+        # Use the normal login page with pre-activated test accounts.
+        users = [('lead', 'manager', 2, None), ('owner', 'employee', 2, None),
+                 ('report', 'employee', 3, 2), ('outside', 'employee', 3, None)]
+        with store.transaction(self.db, write=True) as db:
+            for username, role, department, manager in users:
+                employee_id = db.execute('''INSERT INTO employees(number, name, department_id, position_id, manager_id)
+                    VALUES (?, ?, ?, 1, ?)''', (username, username, department, manager)).lastrowid
+                account_id = store.create_account(db, employee_id, username, role, 'TestPassword2026!', 1)
+                db.execute('UPDATE accounts SET must_change=0 WHERE id=?', (account_id,))
+        cookies = {}
+        for username, *_ in users:
+            status, headers, _ = self.request('POST', '/login', urlencode({
+                'username': username, 'password': 'TestPassword2026!',
+            }))
+            self.assertEqual(status, 303)
+            cookies[username] = dict(headers)['Set-Cookie'].split(';')[0]
+        owner, manager, report, outside = (cookies[key] for key in ('owner', 'lead', 'report', 'outside'))
+        customer = self.save('/sales/customers', owner, name='权限样例客户')
+        contact = self.save(customer + '/contacts', owner, name='联系人甲')
+        opportunity = self.save(customer + '/opportunities', owner, name='样例商机', stage='won')
+        quote = self.save(opportunity + '/quotes', owner, name='样例报价', amount='100',
+                          currency='CNY', tax_rate='0', status='draft')
+        contract = self.save(opportunity + '/contracts', owner, name='样例合同', amount='100',
+                             currency='CNY', tax_rate='0', starts_on='2027-01-01', ends_on='2027-01-31')
+        payment = self.save(contract + '/payment_milestones', owner,
+                            name='节点甲', amount='100', due_on='2027-01-31')
+        self.assertIn('权限样例客户', self.sales_read('/sales', manager))
+        self.assertNotIn('权限样例客户', self.sales_read('/sales', outside))
+        for path in (customer, contact, opportunity, quote, contract, payment):
+            self.sales_read(path, manager)
+            self.assertEqual(self.request('GET', path, cookie=outside)[0], 404)
+            self.assertEqual(self.submit(path, outside, name='无权修改')[0], 404)
+        self.assertEqual(self.request('GET', customer, cookie=report)[0], 404)
+        self.assertEqual(self.submit(customer + '/contacts', outside, name='无权添加')[0], 404)
+        self.assertEqual(self.submit(customer, owner, name='越权分配', owner_id=5)[0], 400)
+        self.assertEqual(self.submit(customer, manager, name='超范围转交', owner_id=5)[0], 400)
+        self.assertEqual(self.request('POST', customer, urlencode({'name': '缺少令牌'}), owner)[0], 403)
+        self.assertEqual(self.request('GET', '/audit', cookie=owner)[0], 404)
+
+        self.save(customer, manager, name='权限样例客户', owner_id=4)
+        self.assertEqual(self.request('GET', payment, cookie=owner)[0], 404)
+        self.assertIn('节点甲', self.sales_read(payment, report))
+        self.assertIn('节点甲', self.sales_read(payment, manager))
+        self.assertIn('负责人 #3 → #4', self.sales_read('/audit', admin))
+
+    def test_upgrade_preserves_existing_accounts_and_records(self):
+        old_db = Path(self.tmp.name) / 'legacy.sqlite3'
+        schema = Path(store.__file__).with_name('schema.sql').read_text(encoding='utf-8')
+        with closing(store.connect(old_db)) as db:
+            db.executescript(schema.split('CREATE TABLE IF NOT EXISTS customers', 1)[0])
+            store.bootstrap(db, 'legacy', '旧管理员', 'LegacyPassword2026!')
+            db.execute("UPDATE company SET name='原企业' WHERE id=1")
+            token = store.new_session(db, 1)
+        store.initialize(old_db)
+        self.server.database = old_db
+        admin = f'wood_session={token}'
+        self.assertIn('原企业', self.sales_read('/', admin))
+        self.assertIn('旧管理员', self.sales_read('/', admin))
+        self.assertIn('创建账号', self.sales_read('/audit', admin))
+        customer = self.save('/sales/customers', admin, name='升级后新增')
+        store.initialize(old_db)
+        self.assertIn('升级后新增', self.sales_read(customer, admin))
+
 if __name__=='__main__': unittest.main(verbosity=2)
