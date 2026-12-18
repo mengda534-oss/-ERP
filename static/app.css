@@ -4,6 +4,23 @@
 .breadcrumbs { overflow-wrap: anywhere; }
 .breadcrumbs a { color: var(--green); }
 .panel form .wide-field { flex-basis: 100%; }
+.panel form + form { margin-top: 16px; }
+.panel form p.wide-field { margin: 4px 0; color: #526359; }
+.time-day {
+    display: grid;
+    grid-template-columns: 145px 100px minmax(0, 1fr);
+    align-items: end;
+    gap: 10px;
+    flex-basis: 100%;
+    border-top: 1px solid var(--line);
+    padding-top: 10px;
+}
+.time-day strong { line-height: 37px; }
+.return-sheet { background: white; color: var(--green); border: 1px solid var(--green); }
+@media (max-width: 560px) {
+    .time-day { grid-template-columns: 1fr 88px; }
+    .time-day label:last-child { grid-column: 1 / -1; }
+}
 textarea {
     width: 100%;
     border: 1px solid #d8e0d9;
@@ -20,7 +37,7 @@ textarea:focus { outline: 2px solid #bed8c5; }
 .people li { overflow-wrap: anywhere; }
 h1, h2, .panel summary, .panel p { overflow-wrap: anywhere; }
 .panel label { min-width: 0; }
-@media (max-width: 900px) {
+@media (max-width: 1020px) {
     header { height: auto; min-height: 68px; flex-wrap: wrap; gap: 8px 20px; padding: 12px 16px; }
     nav { flex-wrap: wrap; }
 }

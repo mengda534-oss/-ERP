@@ -293,6 +293,95 @@ class Acceptance(unittest.TestCase):
         self.assertEqual(self.request('GET', project, cookie=outside)[0], 404)
         self.assertIn('设备交付', self.sales_read(project, manager))
 
+    def timesheet_setup(self):
+        admin = self.sales_setup()
+        owner, lead, report, outside = self.team_cookies(admin)
+        contract = self.make_contract(admin)
+        project = self.save(contract + '/projects', admin, name='车间实施', owner_id=3,
+                            planned_hours='48', status='active', template_id=1)
+        self.save(project + '/members', owner, number='report')
+        return admin, owner, lead, report, outside, project
+
+    def test_weekly_review_history_and_cost_hours(self):
+        admin, owner, lead, report, outside, project = self.timesheet_setup()
+        with store.transaction(self.db, write=True) as db:
+            db.execute('DROP VIEW approved_project_hours')
+            db.execute('DROP TABLE time_entries')
+            db.execute('DROP TABLE timesheets')
+        store.initialize(self.db)
+        page = self.sales_read('/timesheets?week=2027-04-30', report)
+        self.assertIn('2027-04-26 至 2027-05-02', page)
+        self.assertIn('车间实施', page)
+        fields = {'hours_2027-04-30': '8', 'description_2027-04-30': '现场培训',
+                  'hours_2027-05-01': '1.25', 'description_2027-05-01': '调试'}
+        sheet = self.save('/timesheets', report, project_id=1, week_start='2027-04-26', **fields)
+        review = sheet + '/review'
+        resubmit = sheet + '/resubmit'
+        april = '/timesheets/monthly?month=2027-04'
+        self.assertIn(sheet, self.sales_read('/timesheets', owner))
+        self.assertIn('待我核准', self.sales_read('/timesheets', lead))
+        self.assertIn('待核准 · 合计 9.25 小时', self.sales_read(sheet, owner))
+        self.assertIn('已核准 0.00 小时', self.sales_read(project, owner))
+        self.assertEqual(self.submit(review, owner, decision='returned', revision=1)[0], 400)
+        self.save(review, owner, decision='returned', revision=1, comment='扣除午休')
+        page = self.sales_read(sheet, report)
+        self.assertIn('扣除午休', page)
+        self.assertIn('修改后重提', page)
+        self.assertIn('已核准合计 0.00 小时', self.sales_read(april, admin))
+        self.assertEqual(self.submit(resubmit, owner, revision=1, **fields)[0], 403)
+        fields['hours_2027-04-30'] = '7.10'
+        self.assertEqual(self.save(resubmit, report, revision=1, **fields), sheet)
+        self.assertEqual(self.submit(review, lead, decision='approved', revision=1)[0], 400)
+        self.save(review, lead, decision='approved', revision=2, comment='核对完成')
+        self.assertEqual(self.submit(review, owner, decision='returned', revision=2, comment='迟到')[0], 400)
+        self.assertEqual(self.submit(resubmit, report, revision=2, **fields)[0], 400)
+        store.initialize(self.db)
+        page = self.sales_read(sheet, report)
+        for value in ('提交周工时', '8.00 小时', '退回周工时', '扣除午休', '重提周工时',
+                      '核准周工时', '核对完成', '已核准 · 合计 8.35 小时'):
+            self.assertIn(value, page)
+        self.assertIn('核准周工时', self.sales_read('/audit', admin))
+        self.assertIn('已核准 8.35 小时', self.sales_read(project, owner))
+        for cookie in (admin, report, owner, lead):
+            self.assertIn('已核准合计 7.10 小时', self.sales_read(april, cookie))
+        self.assertIn('已核准合计 1.25 小时', self.sales_read('/timesheets/monthly?month=2027-05', lead))
+        self.assertNotIn('车间实施', self.sales_read(april, outside))
+
+    def test_timesheet_scope_validation_and_owner_change(self):
+        admin, owner, lead, report, outside, project = self.timesheet_setup()
+        fields = {'project_id': 1, 'week_start': '2027-04-26',
+                  'hours_2027-04-30': '8', 'description_2027-04-30': '系统联调'}
+        for change in ({'week_start': '2027-02-29'}, {'week_start': '2027-05-03'},
+                       {'hours_2027-05-03': '2', 'description_2027-05-03': '跨周调试'},
+                       {'hours_2027-04-30': '0'}, {'hours_2027-04-30': '1.001'},
+                       {'hours_2027-04-30': '24.01'}, {'description_2027-04-30': ' '}):
+            self.assertEqual(self.submit('/timesheets', report, **(fields | change))[0], 400)
+        self.assertEqual(self.request('GET', '/timesheets/monthly?month=2027-13', cookie=report)[0], 400)
+        self.assertEqual(self.submit('/timesheets', outside, **fields)[0], 403)
+        self.assertEqual(self.request('POST', '/timesheets', urlencode(fields), report)[0], 403)
+        sheet = self.save('/timesheets', owner, **fields)
+        self.assertEqual(self.submit('/timesheets', owner, **fields)[0], 400)
+        review = sheet + '/review'
+        self.assertEqual(self.request('GET', sheet, cookie=report)[0], 404)
+        self.assertEqual(self.submit(review, outside, decision='approved', revision=1)[0], 404)
+        for cookie in (admin, owner, lead):
+            self.assertNotIn('>核准</button>', self.sales_read(sheet, cookie))
+            self.assertEqual(self.submit(review, cookie, decision='approved', revision=1)[0], 403)
+        second = self.save('/timesheets', report, **fields)
+        self.save(project + '/members', owner, number='outside')
+        self.save(project + '/owner', owner, previous_owner_id=3, owner_id=5, transfer=1)
+        self.assertEqual(self.submit(second + '/review', owner, decision='approved', revision=1)[0], 404)
+        self.save(second + '/review', outside, decision='approved', revision=1)
+        self.assertIn('已核准 8.00 小时', self.sales_read(project, outside))
+        self.save(self.make_contract(admin) + '/projects', admin, owner_id=4, name='数据项目',
+                  planned_hours='10', status='active', template_id=1)
+        fields['project_id'] = 2
+        fields['hours_2027-04-30'] = '16.01'
+        self.assertEqual(self.submit('/timesheets', report, **fields)[0], 400)
+        fields['hours_2027-04-30'] = '16'
+        self.save('/timesheets', report, **fields)
+        self.assertIn('已核准合计 8.00 小时', self.sales_read('/timesheets/monthly?month=2027-04', admin))
+
     def test_upgrade_preserves_existing_accounts_and_records(self):
         old_db = Path(self.tmp.name) / 'legacy.sqlite3'
         schema = Path(store.__file__).with_name('schema.sql').read_text(encoding='utf-8')

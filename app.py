@@ -15,6 +15,7 @@ from urllib.parse import parse_qs, urlsplit
 import projects
 import sales
 import store
+import timesheets
 
 ROOT = Path(__file__).resolve().parent
 LOG = logging.getLogger(__name__)
@@ -23,6 +24,7 @@ CATALOGS = {'branches': '分支机构', 'departments': '部门', 'positions': '�
 SALES_RECORD = re.compile(r'/sales/(' + '|'.join(sales.LABELS) + r')/([0-9]{1,18})')
 SALES_CREATE = re.compile(SALES_RECORD.pattern + r'/(' + '|'.join(sales.PARENTS) + r')')
 PROJECT = re.compile(r'/projects/([0-9]{1,18})')
+TIMESHEET = re.compile(r'/timesheets/([0-9]{1,18})')
 PROJECT_TASK = re.compile(PROJECT.pattern + r'/stages/([0-9]{1,18})(/milestones(?:/([0-9]{1,18}))?)?')
 
 
@@ -47,7 +49,8 @@ def select(label, key, options, value=None, blank=None):
 
 def form(path, content, button, account=None):
     csrf = f'<input type="hidden" name="csrf" value="{esc(account["csrf"])}">' if account else ''
-    return f'<form method="post" action="{esc(path)}">{csrf}{content}<button>{esc(button)}</button></form>'
+    submit = f'<button>{esc(button)}</button>' if button else ''
+    return f'<form method="post" action="{esc(path)}">{csrf}{content}{submit}</form>'
 
 
 def panel(title, content):
@@ -59,7 +62,8 @@ def layout(title, content, account=None):
     if account:
         audit_link = '<a href="/audit">操作审计</a>' if account['role'] == 'admin' else ''
         nav = (f'<nav><a href="/">人员目录</a><a href="/sales">客户与商机</a>'
-               f'<a href="/projects">项目交付</a>{audit_link}<a href="/password">修改密码</a>'
+               f'<a href="/projects">项目交付</a><a href="/timesheets">周工时</a>'
+               f'{audit_link}<a href="/password">修改密码</a>'
                f'{form("/logout", "", "退出", account)}'
                f'<span>{esc(account["name"])} · {store.ROLES[account["role"]]}</span></nav>')
     return (f'<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">'
@@ -163,6 +167,22 @@ class Handler(BaseHTTPRequestHandler):
                 self.sales_page(db, account, path)
             elif path == '/projects':
                 self.projects_page(db, account)
+            elif path in ('/timesheets', '/timesheets/monthly'):
+                query = parse_qs(urlsplit(self.path).query)
+                today = datetime.now().date().isoformat()
+                try:
+                    if path == '/timesheets':
+                        dates = timesheets.week_dates(query.get('week', [today])[0])
+                        self.timesheets_page(db, account, dates)
+                    else:
+                        self.monthly_page(db, account, query.get('month', [today[:7]])[0])
+                except store.InputError as error:
+                    self.failure(400, str(error))
+            elif match := TIMESHEET.fullmatch(path):
+                try:
+                    self.timesheet_page(db, account, timesheets.get_visible(db, account, int(match[1])))
+                except timesheets.SheetNotFound:
+                    self.failure(404, '找不到该工时表。')
             elif match := PROJECT.fullmatch(path):
                 try:
                     self.project_page(db, account, projects.get_visible(db, account, int(match[1])))
@@ -214,7 +234,7 @@ class Handler(BaseHTTPRequestHandler):
             LEFT JOIN employees e ON e.id=ac.employee_id ORDER BY a.id DESC LIMIT 500""").fetchall()
         labels = {'accounts': '账号', 'employees': '员工', 'branches': '分支机构',
                   'departments': '部门', 'positions': '岗位', 'company': '企业', **sales.LABELS,
-                  'projects': '项目', 'project_templates': '阶段模板'}
+                  'projects': '项目', 'project_templates': '阶段模板', 'timesheets': '周工时'}
         records = ''.join(
             '<tr><td>' + esc(datetime.fromtimestamp(row['at']).astimezone().strftime('%Y-%m-%d %H:%M:%S')) + '</td>'
             + '<td>' + esc(row['actor_name'] + (f"（{row['actor_username']}）" if row['actor_username'] else '')) + '</td>'
@@ -407,7 +427,8 @@ class Handler(BaseHTTPRequestHandler):
         members = projects.team(db, project)
         owner = members[project['owner_id']]
         info = (f'<p>负责人 {esc(owner)} · {projects.STATUSES[project["status"]]} · '
-                f'计划 {sales.money(project["planned_hundredths"])} 小时</p>')
+                f'计划 {sales.money(project["planned_hundredths"])} 小时 · '
+                f'已核准 {sales.money(timesheets.project_actual(db, project["id"]))} 小时</p>')
         if project['can_manage']:
             info += form(path, self.plan_fields(project), '保存项目', account)
         content += panel('交付计划', info)
@@ -469,6 +490,89 @@ class Handler(BaseHTTPRequestHandler):
         inputs += select(label + '状态', 'status', projects.STATUSES.items(), item['status'] if item else 'planned')
         button = '保存' + label if project['can_manage'] else '更新状态'
         return f'<details><summary>{title}</summary>{form(path, inputs, button, account)}</details>'
+
+    def timesheets_page(self, db, account, dates):
+        content = '<p class="breadcrumbs"><a href="/timesheets/monthly">月度工时汇总</a></p>'
+        mine, pending, others = [], [], []
+        for sheet in timesheets.visible(db, account):
+            link = (f'<li><a href="/timesheets/{sheet["id"]}">{sheet["week_start"]} · '
+                    f'{esc(sheet["project"])} · {esc(sheet["employee"])}</a>'
+                    f'<span>{sales.money(sheet["total"])} 小时 · {timesheets.STATUSES[sheet["status"]]}</span></li>')
+            if sheet['mine']:
+                mine.append(link)
+            elif sheet['can_review'] and sheet['status'] == 'submitted':
+                pending.append(link)
+            else:
+                others.append(link)
+        if pending:
+            content += panel('待我核准', '<ul class="people">' + ''.join(pending) + '</ul>')
+        choices = timesheets.assignments(db, account['employee_id'])
+        if choices:
+            picker = ('<form method="get" action="/timesheets">'
+                      + field('选择周内任意一天', 'week', dates[0], 'date') + '<button>切换周</button></form>')
+            inputs = select('项目', 'project_id', [(k, f'#{k} · {v}') for k, v in choices.items()])
+            inputs += f'<input type="hidden" name="week_start" value="{dates[0]}">'
+            inputs += self.time_fields(dates, {})
+            content += panel(f'填报工时 · {dates[0]} 至 {dates[-1]}',
+                             picker + form('/timesheets', inputs, '提交周工时', account))
+        else:
+            content += panel('填报工时', '<p>加入项目或成为项目负责人后可填报工时。</p>')
+        content += panel('我的工时表', '<ul class="people">' + ''.join(mine) + '</ul>' if mine else '<p>暂无填报。</p>')
+        if others:
+            content += panel('团队工时表', '<ul class="people">' + ''.join(others) + '</ul>')
+        self.render('周工时', content, account)
+
+    def time_fields(self, dates, entries):
+        fields = '<p class="wide-field">每天汇总填写一次，未工作日留空。小时数最多两位小数。</p>'
+        for day, weekday in zip(dates, '一二三四五六日'):
+            entry = entries.get(day)
+            hours = sales.money(entry['hundredths']) if entry else ''
+            description = entry['description'] if entry else ''
+            fields += (f'<div class="time-day"><strong>{day} 周{weekday}</strong>'
+                       f'<label>小时<input type="number" name="hours_{day}" value="{hours}" '
+                       'min="0.01" max="24" step="0.01" inputmode="decimal"></label>'
+                       + field('工作说明', 'description_' + day, description, required=False, limit=300) + '</div>')
+        return fields
+
+    def timesheet_page(self, db, account, sheet):
+        sheet_id = sheet['id']
+        path = f'/timesheets/{sheet_id}'
+        dates = timesheets.week_dates(sheet['week_start'])
+        entries = {r['work_date']: r for r in db.execute(
+            'SELECT * FROM time_entries WHERE sheet_id=? ORDER BY work_date', (sheet_id,))}
+        revision = f'<input type="hidden" name="revision" value="{sheet["revision"]}">'
+        content = ('<p class="breadcrumbs"><a href="/timesheets">周工时</a> / '
+                   f'{esc(sheet["number"])} · {esc(sheet["employee"])} · {dates[0]} 至 {dates[-1]}</p>')
+        summary = f'{timesheets.STATUSES[sheet["status"]]} · 合计 {sales.money(sheet["total"])} 小时'
+        if sheet['mine'] and sheet['status'] == 'returned' and sheet['project_id'] in timesheets.assignments(
+                db, account['employee_id']):
+            content += self.history(db, 'timesheets', sheet_id)
+            content += panel(summary, form(path + '/resubmit', revision + self.time_fields(dates, entries),
+                                           '修改后重提', account))
+        else:
+            lines = ''.join(f'<li><strong>{day} · {sales.money(r["hundredths"])} 小时</strong>'
+                            f'<span>{esc(r["description"])}</span></li>' for day, r in entries.items())
+            content += panel(summary, f'<ul class="people">{lines}</ul>')
+            if sheet['can_review'] and sheet['status'] == 'submitted':
+                inputs = revision + field('审批意见（退回必填）', 'comment', required=False, limit=300)
+                inputs += ('<button name="decision" value="approved">核准</button>'
+                           '<button class="return-sheet" name="decision" value="returned">退回修改</button>')
+                content += panel('审批', form(path + '/review', inputs, None, account))
+            content += self.history(db, 'timesheets', sheet_id)
+        self.render(f'周工时 · {sheet["project"]}', content, account)
+
+    def monthly_page(self, db, account, month):
+        rows = timesheets.monthly(db, account, month)
+        total = sales.money(sum(r['total'] for r in rows))
+        content = '<p class="breadcrumbs"><a href="/timesheets">周工时</a></p>'
+        picker = ('<form method="get" action="/timesheets/monthly">'
+                  + field('工作月份', 'month', month, 'month') + '<button>查询</button></form>')
+        lines = ''.join(f'<li><strong>{esc(r["number"])} · {esc(r["employee"])}</strong>'
+                        f'<span>#{r["project_id"]} · {esc(r["project"])}</span>'
+                        f'<strong>{sales.money(r["total"])} 小时</strong></li>' for r in rows)
+        content += panel(f'{month} · 已核准合计 {total} 小时', picker + (
+            f'<ul class="people">{lines}</ul>' if lines else '<p>该月暂无已核准工时。</p>'))
+        self.render('月度工时汇总', content, account)
 
     def options(self, db, table):
         if table == 'departments':
@@ -541,6 +645,8 @@ class Handler(BaseHTTPRequestHandler):
             self.failure(404, '找不到该商务记录。')
         except projects.ProjectNotFound:
             self.failure(404, '找不到该项目或交付事项。')
+        except timesheets.SheetNotFound:
+            self.failure(404, '找不到该工时表。')
         except (ValueError, OverflowError):
             self.failure(400, '表单字段无效。')
         except sqlite3.IntegrityError:
@@ -586,6 +692,16 @@ class Handler(BaseHTTPRequestHandler):
             return '/login', ''
         if account['must_change']:
             return '/password', None
+        if path == '/timesheets':
+            sheet_id = timesheets.submit(db, account, data)
+            return f'/timesheets/{sheet_id}', None
+        if match := re.fullmatch(TIMESHEET.pattern + r'/(resubmit|review)', path):
+            sheet = timesheets.get_visible(db, account, int(match[1]))
+            if match[2] == 'resubmit':
+                timesheets.submit(db, account, data, sheet)
+            else:
+                timesheets.review(db, account, sheet, data)
+            return f'/timesheets/{sheet["id"]}', None
         if match := re.fullmatch(r'/sales/contracts/([0-9]{1,18})/projects', path):
             project_id = projects.create(db, account, int(match[1]), data)
             return f'/projects/{project_id}', None
