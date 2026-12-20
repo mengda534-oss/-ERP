@@ -1,6 +1,7 @@
 from pathlib import Path
 from typing import Literal
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -12,3 +13,5 @@ class Settings(BaseSettings):
     )
 
     app_env: Literal["development", "production"] = "development"
+    database_url: SecretStr | None = None
+    test_database_url: SecretStr | None = None
