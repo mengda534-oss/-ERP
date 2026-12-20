@@ -1,0 +1,48 @@
+name: ERP
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      UV_PYTHON: '3.10'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.10'
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.11.11'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: 后端检查
+        working-directory: backend
+        run: |
+          uv sync --locked
+          uv run --locked ruff check . ../tests/e2e
+          uv run --locked ruff format --check . ../tests/e2e
+          uv run --locked python -m pytest
+      - name: 前端检查与构建
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run lint
+          npm run typecheck
+          npm run test:unit
+          npm run build
+      - name: 浏览器验收开发代理和构建产物
+        working-directory: backend
+        run: |
+          uv run --locked python -m playwright install --with-deps --only-shell chromium
+          uv run --locked python -m pytest ../tests/e2e -v
