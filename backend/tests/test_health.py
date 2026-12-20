@@ -21,6 +21,8 @@ def test_development_docs(client):
     assert "/openapi.json" in client.get("/docs").text
     schema = client.get("/openapi.json").json()
     assert "200" in schema["paths"]["/api/v1/health"]["get"]["responses"]
+    responses = schema["paths"]["/api/v1/ready"]["get"]["responses"]
+    assert set(responses) == {"200", "503"}
 
 
 def test_production_disables_docs(monkeypatch):

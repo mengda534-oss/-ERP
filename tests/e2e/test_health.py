@@ -61,6 +61,9 @@ def test_health_and_recovery(mode):
             docs = page.request.get(API + "/docs")
             assert docs.status == 200
             assert "/openapi.json" in docs.text()
+            ready = page.request.get(WEB + "/api/v1/ready")
+            assert ready.status == 200
+            assert ready.json() == {"status": "ready"}
             with page.expect_response(WEB + HEALTH) as result:
                 page.goto(WEB)
             assert result.value.status == 200

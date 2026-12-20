@@ -1,0 +1,30 @@
+services:
+  db:
+    image: postgres:17.12
+    environment:
+      POSTGRES_USER: erp_dev
+      POSTGRES_DB: erp_dev
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    ports: ["127.0.0.1:55432:5432"]
+    volumes: [dev_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "erp_dev", "-d", "erp_dev"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  db-test:
+    image: postgres:17.12
+    environment:
+      POSTGRES_USER: erp_test
+      POSTGRES_DB: erp_test
+      POSTGRES_PASSWORD: ${TEST_POSTGRES_PASSWORD:?Set TEST_POSTGRES_PASSWORD}
+    ports: ["127.0.0.1:55433:5432"]
+    volumes: [test_data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "erp_test", "-d", "erp_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+volumes:
+  dev_data:
+  test_data:
