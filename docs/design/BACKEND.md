@@ -1,0 +1,31 @@
+# FastAPI 接口与服务
+
+[架构](../ARCHITECTURE.md) · [接口逐卡清单](../TASKS.md) · [数据层](DATABASE.md)
+
+## 当前入口
+
+从 backend 启动 `app.main:app`。`core/config.py` 按应用目录定位根 .env，进程环境变量优先。`create_app` 注册路由与 HTTP 异常处理。GET /api/v1/health 返回 200 与 `{"status":"ok"}`。开发提供 /docs 和 /openapi.json。404 和 405 返回 code、message、request_id，响应和日志共用编号。405 保留 Allow 头。
+
+## 后续契约
+
+ERP-002 的 GET /api/v1/ready 在限定超时内检查数据库连接及版本。正常返回 200 与 `{"status":"ready"}`，失败返回 503 及通用错误和编号，连接字符串只从环境读取。ERP-004 起加入认证和会话。
+
+业务模块位于 `app/modules/<domain>/`。router 接收请求、完成身份依赖和状态码映射，schemas 定义允许输入输出的字段，service 在同一事务做业务校验、更新和审计，models 定义持久化。复杂查询独立为 repository。同步数据库访问放在同步路由或工作线程，确保异常路径关闭 Session。
+
+- 资源使用 /api/v1 下的复数名词，GET 查询、POST 创建或显式动作、PATCH 局部编辑。查询与更新返回 200，创建返回 201。列表返回 items、total、page、page_size，先过滤权限再分页，排序以主键收尾。
+- 401 需要登录，403 缺少动作能力，404 资源不可见，409 修订或状态冲突，422 输入无效。字段错误返回 fields 路径。记录日志时排除业务正文和凭证。
+- 传输工作日使用 YYYY-MM-DD，时刻使用带时区 ISO 字符串。金额和工时以十进制字符串进入 Decimal。写请求携带来源及 CSRF 校验材料，更新指定 revision。
+
+## 目标请求示例 · ERP-011
+
+员工提交 POST /api/v1/timesheets，服务端从会话取员工身份。
+
+~~~json
+{"project_id":42,"week_start":"2027-04-26","entries":[{"work_date":"2027-04-30","hours":"7.10","description":"交付核对"},{"work_date":"2027-05-01","hours":"1.25","description":"整理反馈"}]}
+~~~
+
+服务校验项目资格、每项日期与每日总额，保存版本及审计，返回 201。主管对 POST /api/v1/timesheets/17/review 提交 `{"decision":"approved","revision":1}`。再次处理同一版本应得到 409。字段错误示例为：
+
+~~~json
+{"code":"validation_error","message":"请检查工时明细","request_id":"example-17","fields":{"entries.0.hours":"小时数必须大于零"}}
+~~~
