@@ -1,5 +1,12 @@
 import { expect, it } from 'vitest'
-import { breakdown } from './customers'
+import { breakdown, rateRatio, ratePercent } from './customers'
+
+it('常用和自定义税率按百分比回显，接口保留六位比例精度', () => {
+  for (const value of ['0', '6', '13', '0.0001', '2.55', '99.9999', '100'])
+    expect(ratePercent(rateRatio(value))).toBe(value)
+  expect(rateRatio('6')).toBe('0.060000')
+  for (const value of ['', '100.0001', '0.00001', '-1', '1e2']) expect(rateRatio(value)).toBe('')
+})
 
 it('按分拆税，保留半分进位与最大合同精度', () => {
   expect(breakdown('1060', '0.06')).toEqual({ tax: '60.00', net: '1000.00' })

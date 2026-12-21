@@ -71,6 +71,15 @@ function units(value: string, places: number) {
   const [whole, fraction = ''] = value.split('.')
   return BigInt(whole + fraction.padEnd(places, '0'))
 }
+export function rateRatio(percent: string) {
+  if (!/^[0-9]{1,3}([.][0-9]{1,4})?$/.test(percent)) return ''
+  const millionths = units(percent, 4)
+  if (millionths > 1000000n) return ''
+  return millionths === 1000000n ? '1' : '0.' + String(millionths).padStart(6, '0')
+}
+export function ratePercent(ratio: string) {
+  return String(Number((Number(ratio) * 100).toFixed(4)))
+}
 function money(cents: bigint) {
   return String(cents / 100n) + '.' + String(cents % 100n).padStart(2, '0')
 }

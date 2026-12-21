@@ -4,7 +4,15 @@ import { useRoute, useRouter } from 'vue-router'
 import { useAuth } from '../api/auth'
 import { client } from '../api/client'
 import { save } from '../api/people'
-import { workspace, breakdown, type Contract, type Contact, type Version } from '../api/customers'
+import {
+  workspace,
+  breakdown,
+  ratePercent,
+  rateRatio,
+  type Contract,
+  type Contact,
+  type Version,
+} from '../api/customers'
 import { useRequest, useSubmit } from '../components/useRequest'
 import RequestState from '../components/RequestState.vue'
 import AppDialog from '../components/AppDialog.vue'
@@ -43,7 +51,12 @@ const start = ref(''),
   end = ref(''),
   currency = ref('CNY'),
   gross = ref(''),
-  rate = ref('')
+  selectedRate = ref(''),
+  customRate = ref('')
+const rates = ['0', '1', '3', '5', '6', '9', '13']
+const rate = computed(() =>
+  rateRatio(selectedRate.value === 'custom' ? customRate.value : selectedRate.value),
+)
 const amounts = computed(() => breakdown(gross.value, rate.value))
 function reload(next = page.value) {
   page.value = next
@@ -80,7 +93,9 @@ function show(action: keyof typeof titles, item?: Contact | Contract) {
   end.value = deal?.ends_on ?? ''
   currency.value = deal?.currency ?? 'CNY'
   gross.value = deal?.gross ?? ''
-  rate.value = deal?.tax_rate ?? ''
+  const percent = deal ? ratePercent(deal.tax_rate) : ''
+  customRate.value = percent && !rates.includes(percent) ? percent : ''
+  selectedRate.value = customRate.value ? 'custom' : percent
   if (action === 'history') void history()
   open.value = true
 }
@@ -191,8 +206,8 @@ function stamp(value: string) {
               <p>{{ item.starts_on }} 至 {{ item.ends_on }}</p>
               <strong>{{ item.currency }} 含税 {{ item.gross }}</strong>
               <p>
-                税率 {{ Number((Number(item.tax_rate) * 100).toFixed(4)) }}% · 税额 {{ item.tax }} ·
-                未税 {{ breakdown(item.gross, item.tax_rate)?.net }}
+                税率 {{ ratePercent(item.tax_rate) }}% · 税额 {{ item.tax }} · 未税
+                {{ breakdown(item.gross, item.tax_rate)?.net }}
               </p>
             </div>
             <div class="row">
@@ -222,10 +237,8 @@ function stamp(value: string) {
               <b>{{ v.snapshot.number }} · 第 {{ v.snapshot.revision }} 版</b>
               <p>{{ v.snapshot.starts_on }} 至 {{ v.snapshot.ends_on }}</p>
               <p>
-                {{ v.snapshot.currency }} 含税 {{ v.snapshot.gross }} · 税率（比例）{{
-                  v.snapshot.tax_rate
-                }}
-                · 税额 {{ v.snapshot.tax }}
+                {{ v.snapshot.currency }} 含税 {{ v.snapshot.gross }} · 税率
+                {{ ratePercent(v.snapshot.tax_rate) }}% · 税额 {{ v.snapshot.tax }}
               </p>
               <p>操作人 #{{ v.actor_id }} · {{ stamp(v.created_at) }} 北京时间</p>
             </div>
@@ -277,15 +290,24 @@ function stamp(value: string) {
               placeholder="1060.00"
               required /></label
           ><label
-            >税率（比例）<input
-              v-model.trim="rate"
+            >税率<select v-model="selectedRate" required>
+              <option value="" disabled>请选择税率</option>
+              <option v-for="percent in rates" :key="percent" :value="percent">
+                {{ percent }}%
+              </option>
+              <option value="custom">自定义</option>
+            </select></label
+          >
+          <label v-if="selectedRate === 'custom'"
+            >自定义税率（%）<input
+              v-model.trim="customRate"
               inputmode="decimal"
-              placeholder="6% 填 0.06"
+              placeholder="例如 2.5"
               required
           /></label>
           <p v-if="amounts" aria-live="polite">税额 {{ amounts.tax }} · 未税 {{ amounts.net }}</p>
           <small v-else
-            >含税金额须为正，最多两位小数。税率为 0 至 1，最多六位小数。</small
+            >含税金额须为正，最多两位小数。税率为 0% 至 100%，最多四位小数。</small
           ></template
         >
         <p v-if="failure" role="alert">{{ failure }}</p>
