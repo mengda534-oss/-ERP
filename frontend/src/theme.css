@@ -1,0 +1,123 @@
+:root {
+  font:
+    15px/1.55 Inter,
+    'Microsoft YaHei',
+    'PingFang SC',
+    sans-serif;
+  color: #172f34;
+  background: #f4f7f7;
+  --primary: #106554;
+  --muted: #516570;
+  --line: #dbe4e5;
+  --danger: #a12c25;
+  --success: #087153;
+  --pad: 28px;
+  --gap: 16px;
+  --control: 40px;
+  --el-color-primary: var(--primary);
+  --el-color-primary-light-3: #197865;
+  --el-color-primary-dark-2: #0b4c40;
+  --el-border-radius-base: 8px;
+  --el-component-size: var(--control);
+}
+* {
+  box-sizing: border-box;
+}
+body,
+p,
+h2 {
+  margin: 0;
+}
+h2 {
+  font-size: 18px;
+}
+svg {
+  width: 20px;
+  height: 20px;
+}
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+}
+button {
+  cursor: pointer;
+}
+button:disabled {
+  cursor: default;
+}
+:focus-visible,
+.el-button:focus-visible {
+  outline: 3px solid #3184d6;
+  outline-offset: 2px;
+}
+.panel {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: var(--pad);
+  box-shadow: 0 3px 8px #163b3805;
+}
+.row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--gap);
+}
+.el-button {
+  min-height: var(--control);
+}
+.row .el-button + .el-button {
+  margin: 0;
+}
+.icon {
+  display: grid;
+  place-items: center;
+  background: transparent;
+  border: none;
+  width: var(--control);
+  height: var(--control);
+  border-radius: 8px;
+}
+.icon:hover {
+  background: #eaf3f1;
+}
+label {
+  display: grid;
+  gap: 6px;
+  font-weight: 500;
+}
+input,
+select {
+  background: white;
+  border: 1px solid #98aaaf;
+  border-radius: 8px;
+  padding: 0 12px;
+  height: var(--control);
+  width: 100%;
+  min-width: 0;
+  font-weight: 400;
+}
+[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+[role='alert'],
+.error {
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+.success {
+  color: var(--success);
+}
+@media (max-width: 767px) {
+  :root {
+    --pad: 16px;
+    --gap: 12px;
+    --control: 44px;
+  }
+  input,
+  select {
+    font-size: 16px;
+  }
+}
