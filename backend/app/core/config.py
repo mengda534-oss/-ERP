@@ -13,5 +13,6 @@ class Settings(BaseSettings):
     )
 
     app_env: Literal["development", "production"] = "development"
+    web_origin: str = "http://127.0.0.1:5173"
     database_url: SecretStr | None = None
     test_database_url: SecretStr | None = None

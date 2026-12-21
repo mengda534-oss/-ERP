@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
+import { useAuth, safeReturn } from '../api/auth'
 import HealthView from '../views/HealthView.vue'
 import { Monitor, Grid, DataAnalysis } from '@element-plus/icons-vue'
 
@@ -23,6 +24,34 @@ export const router = createRouter({
       component: () => import('../views/CostDemo.vue'),
       meta: { title: '经营演示', icon: DataAnalysis },
     },
+    { path: '/login', name: 'login', component: () => import('../views/AuthView.vue') },
+    {
+      path: '/account',
+      name: 'account',
+      component: () => import('../views/AccountView.vue'),
+      meta: { title: '我的账号', protected: true },
+    },
+    {
+      path: '/change-password',
+      name: 'password',
+      component: () => import('../views/AuthView.vue'),
+      meta: { title: '修改密码', protected: true },
+    },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
+})
+
+router.beforeEach(async (to, from) => {
+  const auth = useAuth()
+  if (to.meta.protected || to.name === 'login') {
+    await auth.restore()
+    if (!auth.user && to.meta.protected) return { path: '/login', query: { next: to.fullPath } }
+    if (auth.user?.must_change_password && to.name !== 'password')
+      return {
+        path: '/change-password',
+        query: { next: to.name === 'login' ? safeReturn(to.query.next) : to.fullPath },
+      }
+    if (auth.user && to.name === 'login') return safeReturn(to.query.next)
+  } else if (!from.name) void auth.restore()
+  if (to.name === 'login') document.title = '账号登录 · 伍德项目成本管理系统'
 })

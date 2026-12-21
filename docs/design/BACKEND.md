@@ -6,6 +6,19 @@
 
 从 backend 启动 `app.main:app`。`core/config.py` 按应用目录定位根 .env，进程环境变量优先。`create_app` 注册路由与 HTTP 异常处理。GET /api/v1/health 返回 200 与 `{"status":"ok"}`。开发提供 /docs 和 /openapi.json。404 和 405 返回 code、message、request_id，响应和日志共用编号。405 保留 Allow 头。
 
+## ERP-004 认证接口
+
+路径前缀 /api/v1/auth，成功返回 200。所有 POST 校验 Origin，改密和退出还要求 wood_session 与 X-CSRF-Token。响应使用 Cache-Control: no-store。
+
+| 方法和路径 | JSON 请求 | 成功响应 |
+| --- | --- | --- |
+| POST /login | username、password | Identity 与新 Cookie |
+| GET /me | 自动附带 Cookie | Identity |
+| POST /change-password | current_password、new_password | Identity 与新 Cookie |
+| POST /logout | 空 | ok 为 true 并清除 Cookie |
+
+Identity 包含 id、username、initial_admin、must_change_password、expires_at（UTC）、csrf_token。错误返回 code、message、request_id。401 表示登录被拒或会话无效，403 表示来源、CSRF 或首次改密限制，422 通过 fields 定位字段，503 表示数据库不可用。
+
 ## 后续契约
 
 ERP-002 的 GET /api/v1/ready 在限定超时内检查数据库连接及版本。正常返回 200 与 `{"status":"ready"}`，失败返回 503 及通用错误和编号，连接字符串只从环境读取。ERP-004 起加入认证和会话。

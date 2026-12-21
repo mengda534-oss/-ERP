@@ -49,7 +49,7 @@ def backend():
 
 
 @pytest.mark.parametrize("mode", ["dev", "preview"])
-def test_health_and_recovery(mode):
+def test_health_and_recovery(mode, isolated_api):
     vite = ["node", "node_modules/vite/bin/vite.js"]
     if mode == "preview":
         vite.extend(["preview", "--port", "5173", "--strictPort"])

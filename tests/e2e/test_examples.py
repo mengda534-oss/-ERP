@@ -4,7 +4,7 @@ from test_health import WEB, backend, server
 
 
 @pytest.mark.parametrize("width", [360, 375, 768, 1280])
-def test_design_system(width):
+def test_design_system(width, isolated_api):
     vite = [
         "node",
         "node_modules/vite/bin/vite.js",

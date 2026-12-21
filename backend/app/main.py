@@ -5,6 +5,7 @@ from typing import Literal
 from uuid import uuid4
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from sqlalchemy.exc import SQLAlchemyError
@@ -12,6 +13,8 @@ from starlette.exceptions import HTTPException
 
 from app.core.config import Settings
 from app.core.database import database_engine, database_ready
+from app.modules.auth.router import router
+from app.modules.auth.schemas import ApiError
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -24,23 +27,37 @@ class Ready(BaseModel):
     status: Literal["ready"] = "ready"
 
 
-class ApiError(BaseModel):
-    code: str
-    message: str
-    request_id: str
+async def validation_error(request: Request, exc: RequestValidationError):
+    fields = {
+        ".".join(map(str, e["loc"][1:])) or "body": "请检查格式或长度。"
+        for e in exc.errors()
+    }
+    return await handle_http_error(request, HTTPException(422, fields))
+
+
+async def database_error(request: Request, exc: SQLAlchemyError):
+    return await handle_http_error(request, HTTPException(503, "数据库尚未就绪"))
 
 
 async def handle_http_error(request: Request, exc: HTTPException) -> JSONResponse:
     error = ApiError(
-        code={404: "not_found", 405: "method_not_allowed", 503: "not_ready"}.get(
-            exc.status_code, "http_error"
-        ),
-        message=str(exc.detail),
+        fields=exc.detail if isinstance(exc.detail, dict) else None,
+        code={
+            401: "unauthorized",
+            403: "forbidden",
+            422: "validation_error",
+            404: "not_found",
+            405: "method_not_allowed",
+            503: "not_ready",
+        }.get(exc.status_code, "http_error"),
+        message="请检查输入内容。" if isinstance(exc.detail, dict) else str(exc.detail),
         request_id=uuid4().hex,
     )
     logger.info("request_id=%s status=%s", error.request_id, exc.status_code)
     return JSONResponse(
-        error.model_dump(), status_code=exc.status_code, headers=exc.headers
+        error.model_dump(exclude_none=True),
+        status_code=exc.status_code,
+        headers=exc.headers,
     )
 
 
@@ -66,6 +83,18 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         title="伍德项目成本管理系统",
         openapi_url="/openapi.json" if settings.app_env == "development" else None,
     )
+    app.state.settings = settings
+    app.include_router(router)
+    app.add_exception_handler(RequestValidationError, validation_error)
+    app.add_exception_handler(SQLAlchemyError, database_error)
+
+    @app.middleware("http")
+    async def protect_identity(request: Request, call_next):
+        response = await call_next(request)
+        if request.url.path.startswith("/api/v1/auth/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
     app.add_exception_handler(HTTPException, handle_http_error)
 
     @app.get("/api/v1/health", summary="检查 API 进程存活状态")

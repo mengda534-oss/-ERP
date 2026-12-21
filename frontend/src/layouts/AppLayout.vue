@@ -2,11 +2,15 @@
 import { nextTick, ref, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Expand, User } from '@element-plus/icons-vue'
+import { useAuth } from '../api/auth'
 import AppDialog from '../components/AppDialog.vue'
 const route = useRoute()
-const links = useRouter()
-  .getRoutes()
-  .filter((item) => item.meta.title)
+const auth = useAuth()
+const router = useRouter()
+async function logout() {
+  if ((await auth.submit('logout')) || !auth.user) await router.replace('/login')
+}
+const links = router.getRoutes().filter((item) => item.meta.icon)
 const drawer = ref(false)
 const heading = ref<HTMLElement>()
 const media = matchMedia('(min-width: 960px)')
@@ -49,12 +53,22 @@ watch(
           <Expand /></button
         ><strong>{{
           desktop ? (route.name === 'demo' ? '项目管理' : '系统管理') : '伍德项目成本管理系统'
-        }}</strong
-        ><span class="identity"><User />访客</span>
+        }}</strong>
+        <div class="identity">
+          <RouterLink :to="auth.user ? '/account' : '/login'"
+            ><User /><span>{{ auth.user?.username || '登录' }}</span></RouterLink
+          ><button v-if="auth.user" :disabled="auth.busy" @click="logout">退出</button>
+        </div>
       </header>
       <main>
         <h1 tabindex="-1" ref="heading">{{ route.meta.title }}</h1>
-        <RouterView />
+        <p v-if="auth.user && auth.notice && !route.meta.protected" role="alert">
+          {{ auth.notice }}
+        </p>
+        <RouterView
+          v-if="!route.meta.protected || auth.user"
+          :key="String(auth.user?.id ?? 'guest') + route.path"
+        />
       </main>
     </div>
   </div>
@@ -117,6 +131,31 @@ header {
 .identity {
   margin-left: auto;
   gap: 8px;
+}
+.identity a,
+.identity button {
+  color: var(--primary);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--control);
+  border: none;
+  background: transparent;
+  text-decoration: none;
+}
+.identity span {
+  max-width: 16ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 600px) {
+  header strong {
+    display: none;
+  }
+  .identity span {
+    max-width: 14ch;
+  }
 }
 main {
   max-width: 1260px;
