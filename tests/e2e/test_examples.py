@@ -46,7 +46,7 @@ def test_design_system(width):
         if width < 960:
             button("打开导航").click()
         page.get_by_role("link", name="组件示例").press("Enter")
-        expect(page).to_have_title("组件示例 · 伍德智营 ERP")
+        expect(page).to_have_title("组件示例 · 伍德项目成本管理系统")
         keyword = page.get_by_role("searchbox", name="关键词")
         status = page.get_by_role("combobox", name="状态")
         keyword.fill("样例")
