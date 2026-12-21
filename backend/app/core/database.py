@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from alembic.config import Config
@@ -25,6 +26,15 @@ def database_engine(address: SecretStr | None) -> Engine:
         hide_parameters=True,
         connect_args={"connect_timeout": 2},
     )
+
+
+@contextmanager
+def managed_engine(address):
+    engine = database_engine(address)
+    try:
+        yield engine
+    finally:
+        engine.dispose()
 
 
 def get_session(request: Request) -> Iterator[Session]:

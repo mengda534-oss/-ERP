@@ -6,6 +6,10 @@
 
 `src/main.ts` 注册 Pinia、Router 和 Element Plus 按钮，`App.vue` 使用中文区域设置和 RouterView。`router/index.ts` 把 / 交给 HealthView。`api/client.ts` 使用 /api/v1 和 5 秒超时，`api/health.ts` 校验 status。首次挂载与按钮操作共享检查逻辑，检查中清除过期结果、显示进度、禁用按钮。失败时保留重试入口及可用的请求编号。
 
+## 已接入认证
+
+/login 使用独立登录布局。/account 和 /change-password 进入前恢复身份，首次登录优先改密。safeReturn 仅允许这两个路径及查询与片段。Pinia 保存身份和 CSRF，sessionStorage 仅存已登录提示标记。聚焦窗口及到期时重新检查，失效后引导重登。账号切换时重建页面并丢弃迟到的旧身份响应。/、/examples、/demo 为公开入口。
+
 ## 设计系统与页面
 
 ERP-003 在 layouts 管理公共布局，在 components 提供筛选、分页、状态反馈和对话框。集中定义字体、主色、状态色、焦点环、间距和控件尺寸。状态同时表达文字和颜色；表单标签始终可见。弹窗支持键盘操作和关闭后焦点归位。业务视图与请求按模块放在 views 和 api。

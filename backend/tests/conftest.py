@@ -1,12 +1,13 @@
-from contextlib import contextmanager
 from uuid import uuid4
 
 import pytest
+from alembic import command
+from alembic.config import Config
 from pydantic import SecretStr
 from sqlalchemy import make_url
 
 from app.core.config import Settings
-from app.core.database import database_engine
+from app.core.database import ALEMBIC_INI, managed_engine
 
 
 def validated_target(settings: Settings):
@@ -28,15 +29,6 @@ def check_identity(connection, expected):
         raise ValueError("实际数据库或账号与测试配置不符")
 
 
-@contextmanager
-def managed_engine(address):
-    engine = database_engine(address)
-    try:
-        yield engine
-    finally:
-        engine.dispose()
-
-
 @pytest.fixture
 def database():
     settings = Settings()
@@ -56,3 +48,12 @@ def database():
         finally:
             check_identity(conn, "erp_test")
             conn.exec_driver_sql(f'DROP DATABASE "{name}"')
+
+
+@pytest.fixture
+def migrated(database):
+    config = Config(str(ALEMBIC_INI))
+    with database[1].connect() as conn:
+        config.attributes["connection"] = conn
+        command.upgrade(config, "head")
+    return database

@@ -6,7 +6,6 @@ from typing import Annotated
 import pytest
 from alembic import command
 from alembic.config import Config
-from conftest import check_identity, validated_target
 from fastapi import Depends
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
@@ -16,6 +15,7 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings
 from app.core.database import ALEMBIC_INI, get_session
 from app.main import create_app
+from tests.conftest import check_identity, validated_target
 
 READY = "/api/v1/ready"
 HEALTH = "/api/v1/health"
@@ -44,16 +44,28 @@ def test_baseline_and_recovery(database):
         assert inspect(conn).get_table_names() == []
         conn.commit()
         assert_unavailable(client)
+        command.upgrade(config, "0001")
+        assert inspect(conn).get_table_names() == ["alembic_version"]
+        conn.commit()
+        assert_unavailable(client)
         for _ in range(2):
             command.upgrade(config, "head")
-            assert inspect(conn).get_table_names() == ["alembic_version"]
+            assert sorted(inspect(conn).get_table_names()) == [
+                "accounts",
+                "alembic_version",
+                "login_events",
+                "sessions",
+            ]
             assert conn.exec_driver_sql(
                 "SELECT version_num FROM alembic_version"
-            ).scalars().all() == ["0001"]
+            ).scalars().all() == ["0002"]
             conn.commit()
             response = client.get(READY)
             assert response.status_code == 200
             assert response.json() == {"status": "ready"}
+        command.downgrade(config, "0001")
+        assert inspect(conn).get_table_names() == ["alembic_version"]
+        conn.commit()
         command.downgrade(config, "base")
         assert_unavailable(client)
         command.upgrade(config, "head")

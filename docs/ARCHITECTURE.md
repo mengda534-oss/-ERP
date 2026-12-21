@@ -29,6 +29,10 @@ flowchart LR
 | [运行](design/DEPLOYMENT.md) | Compose 管理服务、版本升级和持久卷，Caddy 提供同源入口。 |
 | [验证](design/TESTING.md) | Pytest 验证接口及事务，Vitest 验证组件，Playwright 验证浏览器可见结果。 |
 
+## 已接入的身份链路
+
+浏览器通过同源代理访问 /api/v1/auth。Pinia 经 /me 恢复身份，FastAPI 的 current_account 依赖从 PostgreSQL 复核会话和首次改密状态，后续授权复用同一请求 Session。模块路径为 backend/app/modules/auth。初始化使用本机命令，开发与生产共用 Alembic 0002。[流程及调试](learning/ERP-004.md)
+
 ## 项目经营数据流
 
 客户与基础合同 → 项目立项 → 初始及调整预算 → 月度确认基准 → 独立月决算 → 差异分析与预警 → 最终决算和归档。项目变更触发后续预算调整任务。每个环节的状态、权限及设计入口见[专题索引](产品修改方案.md)。
