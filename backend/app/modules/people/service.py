@@ -36,6 +36,23 @@ def visible(db, actor):
     rows = text(ASSIGNMENT).columns(*(column(key) for key in fields)).subquery("staff")
     if admin:
         return select(rows)
+    allowed = scoped(
+        db, actor, select(rows.c.id), "people.read", staff_relations(rows, actor)
+    ).cte("allowed")
+    ids = select(allowed.c.id)
+    manager = case((rows.c.manager_id.in_(ids), rows.c.manager)).label("manager")
+    return select(
+        rows.c.id,
+        rows.c.number,
+        rows.c.name,
+        rows.c.department,
+        rows.c.position,
+        rows.c.revision,
+        manager,
+    ).where(rows.c.id.in_(ids))
+
+
+def staff_relations(rows, actor):
     employees = table(
         "employees",
         column("id"),
@@ -49,26 +66,12 @@ def visible(db, actor):
     reports = reports.union(
         select(employees.c.id).join(reports, employees.c.manager_id == reports.c.id)
     )
-    relations = Relations(
+    return Relations(
         own=rows.c.id.in_(select(me.c.id)),
         department=rows.c.department_id.in_(select(me.c.department_id)),
         direct=rows.c.id.in_(direct),
         indirect=rows.c.id.in_(select(reports.c.id)),
     )
-    allowed = scoped(db, actor, select(rows.c.id), "people.read", relations).cte(
-        "allowed"
-    )
-    ids = select(allowed.c.id)
-    manager = case((rows.c.manager_id.in_(ids), rows.c.manager)).label("manager")
-    return select(
-        rows.c.id,
-        rows.c.number,
-        rows.c.name,
-        rows.c.department,
-        rows.c.position,
-        rows.c.revision,
-        manager,
-    ).where(rows.c.id.in_(ids))
 
 
 def execute(db, sql, params):

@@ -49,6 +49,12 @@ ERP-002 的 GET /api/v1/ready 在限定超时内检查数据库连接及版本�
 
 按来源先聚合再合并，金额以 Decimal 计算。返回预算、实际、差异、原因、可见来源及规则版本。收入为零时 margin_rate 返回 null。立项和到期生成待办，预算与决算确认评估预警，核准工时和支出确认更新开放期来源，变更确认提醒调整后续计划。按业务键去重，事务失败一并回滚。
 
+## ERP-007 客户合同接口
+
+路径前缀为 /api/v1。GET /customer-owners 按 customers.manage 范围列出候选人。GET/POST /customers 查询或建档，GET/PATCH /customers/{id} 查看或改名。POST /customers/{id}/handover 带 owner_id 和 revision，GET /customers/{id}/handovers 查看交接。GET /contacts 按 customer_id 列出，POST /contacts 新增，PATCH /contacts/{id} 修改姓名和联系方式。
+
+GET /contracts 支持客户编号 customer_id、合同号 q 和分页。POST /contracts 直接签约，合同号去首尾空白、英文字母转大写。GET/PATCH /contracts/{id} 查看或修订，修订保留客户和合同号。GET /contracts/{id}/history 返回历版快照、操作人和时间。金额按十进制字符串传输，币种支持 CNY、USD、EUR、HKD，税率为 0～1 的比例。更新携带 revision，版本冲突或重号返回 409。详见[完整请求](../learning/ERP-007.md)。
+
 ## ERP-006 组织与员工接口
 
 前缀 /api/v1。管理端所有写请求带 Origin、X-CSRF-Token，返回 id、revision。更新附对应对象的 revision 和 reason。重复工号、重复绑定、版本冲突及最后管理员停用返回 409，非法汇报链返回 422。

@@ -9,6 +9,7 @@ import {
   Key,
   Document,
   OfficeBuilding,
+  Briefcase,
 } from '@element-plus/icons-vue'
 
 export const router = createRouter({
@@ -55,6 +56,12 @@ export const router = createRouter({
         icon: OfficeBuilding,
         capability: ['accounts.manage', 'people.read'],
       },
+    },
+    {
+      path: '/customers',
+      name: 'customers',
+      component: () => import('../views/CustomersView.vue'),
+      meta: { title: '客户合同', protected: true, icon: Briefcase, capability: 'customers.manage' },
     },
     {
       path: '/accounts',

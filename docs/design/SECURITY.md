@@ -46,6 +46,7 @@
 | 填报工时 `time.submit` | 本人 | 本人 | — | — | — |
 | 提交费用 `expense.submit` | 本人 | 本人 | — | — | — |
 | 人员查看 `people.read` | 本人 | 团队 | 公司 | — | — |
+| 客户及基础合同管理 `customers.manage` | 可选·本人 | 团队 | 公司 | — | — |
 | 项目查看 `project.read` | 参与 | 负责 | 公司 | 参与 | — |
 | 项目维护 `project.edit` | — | 负责 | — | — | — |
 | 预算编制 `budget.edit` | — | 负责 | — | 参与 | — |
