@@ -22,6 +22,10 @@ Alembic 事务执行一次种子与 initial_admin 回填。重复 upgrade head �
 
 公司主键固定为 1。部门可直接属于总部，同一机构内名称唯一。工号规范为大写，员工与账号可选一对一。岗位引用业务角色。employees 保存当前部门、岗位、上级和修订号，assignment_history 以员工和修订号为主键，初次任职及三项关系变化时追加编号、名称、操作人和时间。上级、部门索引支持递归汇报与同部门查询。升级保留存量账号，回退删除六张组织相关表，仅在一次性库演练。
 
+## 0005 客户与合同
+
+customers.owner_id 引用员工，contacts 和 contracts 按 customer_id 继承范围。customer_transfers 保存交接两端员工编号和操作人。contract_revisions 按合同和版本保存完整快照，包含首次签约。合同号全局唯一，合同与客户编号组合供立项外键引用。整单含税拆税按分四舍五入，数据库用半分区间验证。Q01 的预算比较口径待签认。
+
 ## 目标关系
 
 ~~~mermaid
@@ -65,7 +69,7 @@ erDiagram
 | --- | --- | --- |
 | 004～005 | accounts、sessions、roles、capabilities、account_roles、role_capabilities、audit_events | 登录名规范化唯一，令牌摘要唯一，账号与到期时间索引，授权关系复合唯一；审计按对象、时刻、ID 查询 |
 | 006 | companies、branches、departments、positions、employees、assignment_history | 单例企业，工号唯一，直属经理自引用，账号可唯一关联员工。首位管理员可先建账号再绑定 |
-| 007 | customers、contacts、contracts | 合同号唯一，客户外键，有效期和金额检查 |
+| 007 | customers、contacts、contracts、customer_transfers、contract_revisions | 合同号唯一，客户外键，有效期和金额检查 |
 | 008 | projects、project_members、stage_templates、project_stages、milestones、handovers | 项目号唯一，合同与客户复合外键，成员按项目和员工唯一，里程碑关联阶段 |
 | 009 | project_budgets、budget_versions、budget_lines、monthly_baselines、cost_categories | 项目内版本号唯一，版本、月首日期、科目、归属组合唯一。每项目年月唯一确认基准，复合外键校验版本归属 |
 | 010 | project_income_records、project_cost_records、monthly_settlements、settlement_lines | 来源类型、来源行、分摊行和修订唯一，决算绑定同项目同月基准，项目年月版本唯一，部分唯一索引限制一个有效确认版，明细保存来源快照 |

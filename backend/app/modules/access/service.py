@@ -67,7 +67,10 @@ def audit(
     target_type: str,
     target_id: str,
     revision: int,
-    reason: Reason | Literal["首次初始化"],
+    reason: Reason
+    | Literal[
+        "首次初始化", "客户建档", "资料维护", "负责人交接", "合同签订", "合同修订"
+    ],
     before: dict,
     after: dict,
 ):
@@ -79,6 +82,8 @@ def audit(
                 allowed = set(db.scalars(text(f"SELECT code FROM {key}")))
                 result[key] = sorted(allowed.intersection(values[key]))
         for key in (
+            "owner_id",
+            "customer_id",
             "department_id",
             "position_id",
             "manager_id",

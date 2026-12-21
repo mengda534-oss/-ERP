@@ -18,6 +18,13 @@ const actions: Record<string, string> = {
   'account.reset': '重置密码',
   'employee.create': '新增员工',
   'employee.update': '员工变更',
+  'customer.create': '客户建档',
+  'customer.update': '客户修改',
+  'customer.transfer': '负责人交接',
+  'contact.create': '新增联系人',
+  'contact.update': '修改联系人',
+  'contract.create': '合同签订',
+  'contract.revise': '合同修订',
   'organization.create': '创建组织资源',
   'organization.rename': '组织资源改名',
   'account.roles': '账号角色变更',
@@ -64,6 +71,9 @@ function search(page = 1) {
 const types: Record<string, string> = {
   account: '账号',
   employee: '员工',
+  customers: '客户',
+  contacts: '联系人',
+  contracts: '合同',
   role: '角色',
   companies: '公司',
   branches: '分支',
@@ -71,6 +81,8 @@ const types: Record<string, string> = {
   positions: '岗位',
 }
 const keys: Record<string, string> = {
+  owner_id: '负责人 #',
+  customer_id: '客户 #',
   department_id: '部门 #',
   position_id: '岗位 #',
   manager_id: '上级 #',
