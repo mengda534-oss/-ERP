@@ -39,10 +39,11 @@ export interface Employee {
   account_revision?: number
 }
 export async function save(path: string, data: object, csrf: string, patch = false) {
-  await client.request({
+  const response = await client.request<{ id: number; revision: number; number?: string }>({
     url: path,
     method: patch ? 'PATCH' : 'POST',
     data,
     headers: { 'X-CSRF-Token': csrf },
   })
+  return response.data
 }

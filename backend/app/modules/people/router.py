@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy import func, or_, select, text
+from sqlalchemy import column, func, or_, select, text
 
+from app.core.numbering import NumberedResult, number_order
 from app.modules.access.router import Page, Paging, lock_policy, require
 from app.modules.access.scope import detail
 from app.modules.access.service import Change, check_revision
@@ -47,10 +48,15 @@ def organization(db: Database, actor: int = manage) -> Organization:
         kind: db.execute(text(f"SELECT * FROM {kind} ORDER BY id")).mappings().all()
         for kind in ("companies", "branches", "departments", "positions")
     }
+    managers = (
+        text("SELECT id,number,number || ' · ' || name label FROM employees")
+        .columns(column("id"), column("number"), column("label"))
+        .subquery()
+    )
     result["managers"] = (
         db.execute(
-            text(
-                "SELECT id,number || ' · ' || name label FROM employees ORDER BY number"
+            select(managers.c.id, managers.c.label).order_by(
+                *number_order(managers.c.number)
             )
         )
         .mappings()
@@ -132,7 +138,7 @@ def employees(
     total = db.scalar(select(func.count()).select_from(query.subquery()))
     items = (
         db.execute(
-            query.order_by(staff.c.id.desc())
+            query.order_by(*number_order(staff.c.number))
             .limit(paging.page_size)
             .offset((paging.page - 1) * paging.page_size)
         )
@@ -168,7 +174,7 @@ def history(id: Id, db: Database, actor: int = manage) -> list[Assignment]:
 @router.post("/employees", dependencies=write)
 def create_employee(
     data: EmployeeCreate, db: Database, request: Request, actor: int = manage
-) -> Saved:
+) -> NumberedResult:
     return save_employee(db, actor, request, data)
 
 

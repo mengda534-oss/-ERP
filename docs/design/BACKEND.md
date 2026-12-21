@@ -49,6 +49,10 @@ ERP-002 的 GET /api/v1/ready 在限定超时内检查数据库连接及版本�
 
 按来源先聚合再合并，金额以 Decimal 计算。返回预算、实际、差异、原因、可见来源及规则版本。收入为零时 margin_rate 返回 null。立项和到期生成待办，预算与决算确认评估预警，核准工时和支出确认更新开放期来源，变更确认提醒调整后续计划。按业务键去重，事务失败一并回滚。
 
+## 自动编号
+
+POST /employees 与 POST /contracts 省略 number 时自动发号，传入原号时沿用现有校验。创建返回 id、revision 和 number。工号按已有纯数字工号最大值加一，至少三位。合同号按 HT- 后的最大数字加一，至少四位。各自从 001 和 HT-0001 起步。手动与自动创建共用对应事务锁 5006、5007，提交失败释放编号。员工、上级、负责人和合同按前缀、数字尾号和完整编号排序。客户按 id 升序。
+
 ## ERP-007 客户合同接口
 
 路径前缀为 /api/v1。GET /customer-owners 按 customers.manage 范围列出候选人。GET/POST /customers 查询或建档，GET/PATCH /customers/{id} 查看或改名。POST /customers/{id}/handover 带 owner_id 和 revision，GET /customers/{id}/handovers 查看交接。GET /contacts 按 customer_id 列出，POST /contacts 新增，PATCH /contacts/{id} 修改姓名和联系方式。

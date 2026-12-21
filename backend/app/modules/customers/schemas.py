@@ -88,7 +88,7 @@ class Terms(Input):
 
 class ContractCreate(Terms):
     customer_id: Id
-    number: Number
+    number: Number | None = None
 
 
 class Amendment(Input):

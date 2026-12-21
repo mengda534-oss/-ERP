@@ -4,6 +4,7 @@ from fastapi import HTTPException
 from sqlalchemy import column, func, insert, select, table, text, update
 from sqlalchemy.exc import IntegrityError
 
+from app.core.numbering import allocate, number_order
 from app.modules.access.scope import detail, scoped
 from app.modules.people.service import record, staff_relations
 
@@ -61,9 +62,11 @@ def get_row(db, actor, resource, id, lock=False):
 
 def page(db, query, paging):
     total = db.scalar(select(func.count()).select_from(query.subquery()))
+    columns = query.selected_columns
+    order = number_order(columns.number) if "number" in columns else (columns.id,)
     items = (
         db.execute(
-            query.order_by(query.selected_columns.id.desc())
+            query.order_by(*order)
             .limit(paging.page_size)
             .offset((paging.page - 1) * paging.page_size)
         )
@@ -91,6 +94,8 @@ def amounts(values):
 
 def persist(db, actor, request, resource, values, action, reason, old=None):
     if old is None:
+        if resource is contracts:
+            values["number"] = allocate(db, "contracts", values["number"])
         statement = insert(resource).values(**values)
     else:
         statement = (

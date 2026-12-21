@@ -18,6 +18,8 @@ $env:PLAYWRIGHT_BROWSERS_PATH = 'E:/Project/ERP-Tools/playwright'
 
 后续功能优先让用户直接选择。已有档案按权限检索，固定选项用下拉框或按钮，允许扩展的字段提供「常用」和「自定义」。能从上下文带出或计算的值自动填入。验收时在手机和桌面走一遍常用选项、特殊值与历史数据回显。详见[前端交互](design/FRONTEND.md#状态与交互)。
 
+业务流水号由服务端保存时分配，列表先按编号前缀和数字尾号升序排序，再分页。历史编号保留，外部编号可选原号录入。后续项目、采购等单据按业务独立发号，验证并发与回滚。
+
 ## 每张卡的流程
 
 1. 在根目录执行 `git status -sb`、`git worktree list`、`git fetch origin`、`gh pr list --state all --limit 10` 和 `gh issue view 2`（按卡换号）。核实依赖 PR 已合入及最新 main，保留工作区已有修改。

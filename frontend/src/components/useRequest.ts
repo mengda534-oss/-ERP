@@ -31,7 +31,7 @@ export function useSubmit(showBusinessError = false) {
     error.value = ''
     fields.value = {}
   }
-  async function submit(write: () => Promise<void>) {
+  async function submit(write: () => Promise<unknown>) {
     if (busy.value) return false
     busy.value = true
     clear()

@@ -62,7 +62,10 @@ def test_directory(isolated_api, width):
 
         def staff(number, name, account=False):
             click("新增员工")
-            fill("工号", number)
+            expect(page.get_by_label("工号", exact=True)).to_have_count(0)
+            if number == "002":
+                choose("工号生成方式", "使用已有工号")
+                fill("工号", number)
             fill("姓名", name)
             if account:
                 choose("岗位", "主管 · 项目经理")
@@ -70,7 +73,9 @@ def test_directory(isolated_api, width):
                 fill("登录账号", "leader")
                 fill("临时密码", password)
             click("确认新增员工")
-            expect(page.locator("article").filter(has_text=name)).to_be_visible()
+            expect(page.locator("article").filter(has_text=name)).to_contain_text(
+                number
+            )
 
         login("admin", password)
         unit("公司", "伍德")
@@ -137,7 +142,10 @@ def test_directory(isolated_api, width):
             "test@example.org"
         )
         click("签订合同")
+        choose("合同号生成方式", "使用已有合同号")
         fill("合同号", "WD-007")
+        choose("合同号生成方式", "保存时自动编号")
+        expect(page.get_by_label("合同号", exact=True)).to_have_count(0)
         fill("开始日期", "2026-12-01")
         fill("结束日期", "2027-02-01")
         fill("含税金额", "1060")
@@ -150,7 +158,7 @@ def test_directory(isolated_api, width):
         fill("自定义税率（%）", "2.5")
         fill("含税金额", "2120")
         click("确认修订合同")
-        expect(page.locator("article").filter(has_text="WD-007")).to_contain_text(
+        expect(page.locator("article").filter(has_text="HT-0001")).to_contain_text(
             "2120.00"
         )
         click("修订合同")

@@ -16,6 +16,7 @@ import {
 import { useRequest, useSubmit } from '../components/useRequest'
 import RequestState from '../components/RequestState.vue'
 import AppDialog from '../components/AppDialog.vue'
+import AutomaticNumber from '../components/AutomaticNumber.vue'
 import PageNav from '../components/PageNav.vue'
 import './management.css'
 const route = useRoute(),
@@ -26,6 +27,7 @@ const { submit, error: failure, busy, clear } = useSubmit(true)
 const versions = useRequest<Version[]>()
 const detail = computed(() => data.value?.detail)
 const list = computed(() => data.value?.list ?? detail.value?.contracts)
+const notice = ref('')
 const page = ref(1),
   keyword = ref(''),
   query = ref('')
@@ -66,6 +68,7 @@ watch(
   [() => route.query.customer, () => auth.user?.id, () => auth.user?.capabilities.join()],
   () => {
     open.value = false
+    notice.value = ''
     if (auth.user) void reload(1)
   },
   { immediate: true },
@@ -81,6 +84,7 @@ function history() {
 }
 function show(action: keyof typeof titles, item?: Contact | Contract) {
   clear()
+  notice.value = ''
   mode.value = action
   contact.value = item && 'channel' in item ? item : undefined
   contract.value = item && 'number' in item ? item : undefined
@@ -127,7 +131,12 @@ async function persist() {
     }
     const old = contract.value
     if (old) return send('/contracts/' + old.id, { ...terms, revision: old.revision }, true)
-    return send('/contracts', { ...terms, customer_id: id, number: number.value })
+    const saved = await send('/contracts', {
+      ...terms,
+      customer_id: id,
+      number: number.value || undefined,
+    })
+    notice.value = '签订成功 · 合同号 ' + saved.number
   })
   if (ok) {
     open.value = false
@@ -151,6 +160,7 @@ function stamp(value: string) {
         ><el-button type="primary" :disabled="!data" @click="show('add')">新增客户</el-button>
       </form>
     </div>
+    <p v-if="notice" role="status" class="success">{{ notice }}</p>
     <RequestState
       :loading="loading"
       :error="error"
@@ -271,13 +281,9 @@ function stamp(value: string) {
           ><label>电话或邮箱<input v-model.trim="channel" required maxlength="80" /></label
         ></template>
         <template v-if="mode === 'sign' || mode === 'revise'"
-          ><label
-            >合同号<input
-              v-model.trim="number"
-              :readonly="!!contract"
-              required
-              maxlength="64" /></label
-          ><label>开始日期<input v-model="start" type="date" required /></label
+          ><p v-if="contract">合同号 {{ contract.number }}</p>
+          <AutomaticNumber v-else-if="open" v-model="number" label="合同号" :limit="64" />
+          <label>开始日期<input v-model="start" type="date" required /></label
           ><label>结束日期<input v-model="end" type="date" :min="start" required /></label
           ><label
             >币种<select v-model="currency">

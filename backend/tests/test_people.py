@@ -177,6 +177,42 @@ def test_accounts(office):
         )
 
 
+def test_employee_numbers(office):
+    admin, user, _ = office
+    assert assign(admin, ["admin"]).is_success
+    login(user, "user")
+    assert create(admin, 1, number="E10").is_success
+    assert create(admin, 2, number="E2").is_success
+    assert create(admin, 3, number="009").is_success
+    person = {"name": "同事", "department_id": 1, "position_id": 1}
+    assert admin.post(STAFF, json=person | {"department_id": 999}).status_code == 422
+    with ThreadPoolExecutor(2) as pool:
+        calls = [
+            pool.submit(client.post, STAFF, json=person | {"name": name})
+            for client, name in [(admin, "甲"), (user, "乙")]
+        ]
+        assert sorted(call.result().json()["number"] for call in calls) == [
+            "010",
+            "011",
+        ]
+    assert [row["number"] for row in admin.get(STAFF).json()["items"]] == [
+        "009",
+        "010",
+        "011",
+        "E2",
+        "E10",
+    ]
+    assert [row["label"].split()[0] for row in admin.get(ORG).json()["managers"]] == [
+        "009",
+        "010",
+        "011",
+        "E2",
+        "E10",
+    ]
+    assert create(admin, 4, number="999").is_success
+    assert admin.post(STAFF, json=person).json()["number"] == "1000"
+
+
 def test_opposite_reporting_changes(office):
     admin, user, _ = office
     assert assign(admin, ["admin"]).status_code == 200

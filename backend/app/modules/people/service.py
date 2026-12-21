@@ -2,6 +2,7 @@ from fastapi import HTTPException
 from sqlalchemy import case, column, select, table, text
 from sqlalchemy.exc import IntegrityError
 
+from app.core.numbering import allocate
 from app.modules.access.scope import Relations, scoped
 from app.modules.access.service import audit, check_revision, grants
 from app.modules.auth.service import hasher, matches
@@ -115,6 +116,7 @@ def save_employee(db, actor, request, data, employee_id=None):
     reason = "岗位调整"
     if isinstance(data, EmployeeCreate):
         values = data.model_dump(exclude={"account"})
+        values["number"] = allocate(db, "employees", data.number)
     else:
         old = (
             db.execute(
@@ -188,7 +190,7 @@ def save_employee(db, actor, request, data, employee_id=None):
         old,
     )
     db.commit()
-    return {"id": row["id"], "revision": row["revision"]}
+    return {"id": row["id"], "revision": row["revision"], "number": row["number"]}
 
 
 def change_account(db, actor, request, id, data):
