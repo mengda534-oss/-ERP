@@ -13,6 +13,7 @@ from starlette.exceptions import HTTPException
 
 from app.core.config import Settings
 from app.core.database import database_engine, database_ready
+from app.modules.access.router import router as access_router
 from app.modules.auth.router import router
 from app.modules.auth.schemas import ApiError
 
@@ -45,13 +46,14 @@ async def handle_http_error(request: Request, exc: HTTPException) -> JSONRespons
         code={
             401: "unauthorized",
             403: "forbidden",
+            409: "conflict",
             422: "validation_error",
             404: "not_found",
             405: "method_not_allowed",
             503: "not_ready",
         }.get(exc.status_code, "http_error"),
         message="请检查输入内容。" if isinstance(exc.detail, dict) else str(exc.detail),
-        request_id=uuid4().hex,
+        request_id=request.state.request_id,
     )
     logger.info("request_id=%s status=%s", error.request_id, exc.status_code)
     return JSONResponse(
@@ -85,13 +87,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.settings = settings
     app.include_router(router)
+    app.include_router(access_router)
     app.add_exception_handler(RequestValidationError, validation_error)
     app.add_exception_handler(SQLAlchemyError, database_error)
 
     @app.middleware("http")
     async def protect_identity(request: Request, call_next):
+        request.state.request_id = uuid4().hex
         response = await call_next(request)
-        if request.url.path.startswith("/api/v1/auth/"):
+        response.headers["X-Request-ID"] = request.state.request_id
+        if request.url.path.startswith("/api/v1/"):
             response.headers["Cache-Control"] = "no-store"
         return response
 

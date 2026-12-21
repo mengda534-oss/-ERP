@@ -7,13 +7,17 @@ export interface Identity {
   id: number
   username: string
   initial_admin: boolean
+  roles: Record<string, string>
+  capabilities: string[]
+  scopes: Record<string, string[]>
   must_change_password: boolean
   expires_at: string
   csrf_token: string
 }
 
 export function safeReturn(value: unknown) {
-  return typeof value === 'string' && /^\/(account|change-password)(?:[?#].*)?$/.test(value)
+  return typeof value === 'string' &&
+    /^\/(account|change-password|accounts|roles|audit-events)(?:[?#].*)?$/.test(value)
     ? value
     : '/account'
 }
@@ -83,5 +87,13 @@ export const useAuth = defineStore('auth', () => {
       busy.value = false
     }
   }
-  return { user, notice, busy, clear, restore, submit }
+  function can(capability: unknown) {
+    return (
+      typeof capability === 'string' &&
+      !!user.value &&
+      !user.value.must_change_password &&
+      user.value.capabilities.includes(capability)
+    )
+  }
+  return { user, notice, busy, clear, restore, submit, can }
 })

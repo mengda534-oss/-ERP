@@ -1,7 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuth, safeReturn } from '../api/auth'
 import HealthView from '../views/HealthView.vue'
-import { Monitor, Grid, DataAnalysis } from '@element-plus/icons-vue'
+import { Monitor, Grid, DataAnalysis, User, Key, Document } from '@element-plus/icons-vue'
 
 export const router = createRouter({
   history: createWebHistory(),
@@ -37,6 +37,30 @@ export const router = createRouter({
       component: () => import('../views/AuthView.vue'),
       meta: { title: '修改密码', protected: true },
     },
+    {
+      path: '/accounts',
+      name: 'accounts',
+      component: () => import('../views/AccessView.vue'),
+      meta: { title: '账号授权', protected: true, icon: User, capability: 'accounts.manage' },
+    },
+    {
+      path: '/roles',
+      name: 'roles',
+      component: () => import('../views/AccessView.vue'),
+      meta: { title: '角色权限', protected: true, icon: Key, capability: 'permissions.manage' },
+    },
+    {
+      path: '/audit-events',
+      name: 'audit',
+      component: () => import('../views/AuditView.vue'),
+      meta: { title: '审计记录', protected: true, icon: Document, capability: 'audit.read' },
+    },
+    {
+      path: '/forbidden',
+      name: 'forbidden',
+      component: () => import('../views/ForbiddenView.vue'),
+      meta: { title: '无访问权限', protected: true },
+    },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 })
@@ -51,6 +75,7 @@ router.beforeEach(async (to, from) => {
         path: '/change-password',
         query: { next: to.name === 'login' ? safeReturn(to.query.next) : to.fullPath },
       }
+    if (to.meta.capability && !auth.can(to.meta.capability)) return '/forbidden'
     if (auth.user && to.name === 'login') return safeReturn(to.query.next)
   } else if (!from.name) void auth.restore()
   if (to.name === 'login') document.title = '账号登录 · 伍德项目成本管理系统'

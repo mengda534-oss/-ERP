@@ -12,6 +12,12 @@
 
 accounts.username 以小写保存，唯一且受格式约束。部分唯一索引 one_initial_admin 仅覆盖 initial_admin 为真的行。sessions 按账号、到期时间建索引，token_digest 唯一。login_events 按账号、创建时刻建联合索引，未知账号失败允许外键为空。三表采用 bigint identity 和带时区时间。账号停用或散列变化触发 invalidate_sessions，事务内撤销所有未撤销会话。回退 0001 会删除触发器、函数和三张表，回退验证使用一次性库。
 
+## 0003 岗位与追溯
+
+roles 和 capabilities 使用唯一编码主键。account_roles、role_capabilities 采用双外键复合主键及反向索引。能力关联携带 scope 和 enabled。accounts 与 roles 用 revision 检测过期提交。audit_events 通过 actor_id 引用账号，按对象、操作者、时间和请求编号建索引，前后值使用 JSONB。guard_admin 防止停用或撤销最后一名有效管理员。
+
+Alembic 事务执行一次种子与 initial_admin 回填。重复 upgrade head 保留手工配置。空库由 bootstrap 同事务创建账号和角色。降至 0002 删除五张授权审计表和账号修订列，只在一次性库演练。
+
 ## 目标关系
 
 ~~~mermaid

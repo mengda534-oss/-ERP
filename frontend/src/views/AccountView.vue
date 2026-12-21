@@ -5,7 +5,8 @@ const auth = useAuth()
 <template>
   <section v-if="auth.user" class="panel">
     <h2>{{ auth.user.username }}</h2>
-    <p>{{ auth.user.initial_admin ? '首位系统管理员' : '个人账号' }}</p>
+    <p v-if="auth.user.initial_admin && auth.user.roles.admin">首位系统管理员</p>
+    <p>当前角色 · {{ Object.values(auth.user.roles).join('、') || '暂未分配' }}</p>
     <p>
       会话到期时间（北京时间）
       {{ new Date(auth.user.expires_at).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }) }}

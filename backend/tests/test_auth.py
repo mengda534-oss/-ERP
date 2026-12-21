@@ -5,7 +5,7 @@ from typing import Annotated
 
 from fastapi import Depends
 from fastapi.testclient import TestClient
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
@@ -128,8 +128,23 @@ def test_authentication(migrated, caplog):
         db.commit()
         assert me().status_code == 401
         assert post("login", credentials).status_code == 200
+
+        db.execute(
+            text(
+                "INSERT INTO accounts(username,password_hash) SELECT 'backup',password_hash FROM accounts"
+            )
+        )
+        db.execute(
+            text(
+                "INSERT INTO account_roles SELECT id,'admin' FROM accounts WHERE username='backup'"
+            )
+        )
         for enabled in [False, True]:
-            db.execute(update(Account).values(enabled=enabled))
+            db.execute(
+                update(Account)
+                .where(Account.username == "admin")
+                .values(enabled=enabled)
+            )
             db.commit()
             assert me().status_code == 401
             if not enabled:

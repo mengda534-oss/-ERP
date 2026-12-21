@@ -51,14 +51,19 @@ def test_baseline_and_recovery(database):
         for _ in range(2):
             command.upgrade(config, "head")
             assert sorted(inspect(conn).get_table_names()) == [
+                "account_roles",
                 "accounts",
                 "alembic_version",
+                "audit_events",
+                "capabilities",
                 "login_events",
+                "role_capabilities",
+                "roles",
                 "sessions",
             ]
             assert conn.exec_driver_sql(
                 "SELECT version_num FROM alembic_version"
-            ).scalars().all() == ["0002"]
+            ).scalars().all() == ["0003"]
             conn.commit()
             response = client.get(READY)
             assert response.status_code == 200
