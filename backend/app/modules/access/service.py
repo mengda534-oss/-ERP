@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-Reason = Literal["岗位调整", "临时支援", "授权回收", "制度调整"]
+Reason = Literal["岗位调整", "临时支援", "授权回收", "制度调整", "密码重置"]
 
 
 class Change(BaseModel):
@@ -37,10 +37,15 @@ class Grants(BaseModel):
 def grants(db: Session, account_id: int) -> Grants:
     rows = db.execute(
         text("""
-        SELECT r.code,r.name,c.capability,c.scope FROM account_roles a
+        WITH assigned AS (
+            SELECT role FROM account_roles WHERE account_id=:id
+            UNION SELECT p.role FROM employees e JOIN positions p ON p.id=e.position_id
+            WHERE e.account_id=:id
+        )
+        SELECT r.code,r.name,c.capability,c.scope FROM assigned a
         JOIN roles r ON r.code=a.role
         LEFT JOIN role_capabilities c ON c.role=r.code AND c.enabled
-        WHERE a.account_id=:id ORDER BY r.code,c.capability
+        ORDER BY r.code,c.capability
     """),
         {"id": account_id},
     )
@@ -66,13 +71,25 @@ def audit(
     before: dict,
     after: dict,
 ):
-    # 摘要只允许字典中已有的授权编码。新业务需显式定义安全字段。
+    # 仅收录授权字典编码、关联编号和状态。
     def summary(values):
         result = {}
         for key in ("roles", "capabilities"):
             if key in values:
                 allowed = set(db.scalars(text(f"SELECT code FROM {key}")))
                 result[key] = sorted(allowed.intersection(values[key]))
+        for key in (
+            "department_id",
+            "position_id",
+            "manager_id",
+            "account_id",
+            "branch_id",
+            "enabled",
+            "must_change_password",
+        ):
+            value = values.get(key)
+            if isinstance(value, int):
+                result[key] = [str(value)]
         return json.dumps(result)
 
     db.execute(
@@ -98,7 +115,7 @@ def check_revision(current, change):
     if current is None:
         raise HTTPException(404, "记录不可用。")
     if current != change.revision:
-        raise HTTPException(409, "授权已变更，请刷新。")
+        raise HTTPException(409, "记录已变更，请刷新。")
 
 
 def assign(
@@ -109,7 +126,9 @@ def assign(
         text("SELECT revision FROM accounts WHERE id=:id FOR UPDATE"), params
     )
     check_revision(revision, change)
-    previous = set(grants(db, account_id).roles)
+    previous = set(
+        db.scalars(text("SELECT role FROM account_roles WHERE account_id=:id"), params)
+    )
     if not change.roles.issubset(db.scalars(text("SELECT code FROM roles"))):
         raise HTTPException(422, {"roles": "角色无效。"})
     if "admin" in previous - change.roles and not db.scalar(

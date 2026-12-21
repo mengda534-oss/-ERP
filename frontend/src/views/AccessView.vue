@@ -107,7 +107,10 @@ async function save() {
             <h2>
               {{ item.username }} <small>#{{ item.id }} {{ item.enabled ? '' : '已停用' }}</small>
             </h2>
-            <p>{{ item.roles.map((code) => roleNames[code]).join('、') || '暂未分配' }}</p>
+            <p v-if="item.position_role">任职授予 · {{ roleNames[item.position_role] }}</p>
+            <p>
+              单独授权 · {{ item.roles.map((code) => roleNames[code]).join('、') || '暂未分配' }}
+            </p>
           </div>
           <el-button v-if="auth.can('accounts.manage')" @click="edit(item)">配置角色</el-button>
         </article>

@@ -1,7 +1,15 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { useAuth, safeReturn } from '../api/auth'
 import HealthView from '../views/HealthView.vue'
-import { Monitor, Grid, DataAnalysis, User, Key, Document } from '@element-plus/icons-vue'
+import {
+  Monitor,
+  Grid,
+  DataAnalysis,
+  User,
+  Key,
+  Document,
+  OfficeBuilding,
+} from '@element-plus/icons-vue'
 
 export const router = createRouter({
   history: createWebHistory(),
@@ -36,6 +44,17 @@ export const router = createRouter({
       name: 'password',
       component: () => import('../views/AuthView.vue'),
       meta: { title: '修改密码', protected: true },
+    },
+    {
+      path: '/employees',
+      name: 'employees',
+      component: () => import('../views/PeopleView.vue'),
+      meta: {
+        title: '组织员工',
+        protected: true,
+        icon: OfficeBuilding,
+        capability: ['accounts.manage', 'people.read'],
+      },
     },
     {
       path: '/accounts',

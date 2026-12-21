@@ -13,6 +13,13 @@ const route = useRoute(),
 const { load, data, error, loading } = useRequest<Page<AuditEvent>>()
 const actions: Record<string, string> = {
   'account.bootstrap': '首位管理员初始化',
+  'account.create': '创建账号',
+  'account.disable': '停用账号',
+  'account.reset': '重置密码',
+  'employee.create': '新增员工',
+  'employee.update': '员工变更',
+  'organization.create': '创建组织资源',
+  'organization.rename': '组织资源改名',
   'account.roles': '账号角色变更',
   'role.permissions': '角色权限变更',
 }
@@ -54,11 +61,36 @@ function search(page = 1) {
     query: { action: action.value, actor_id: actor.value, target_id: target.value.trim(), page },
   })
 }
+const types: Record<string, string> = {
+  account: '账号',
+  employee: '员工',
+  role: '角色',
+  companies: '公司',
+  branches: '分支',
+  departments: '部门',
+  positions: '岗位',
+}
+const keys: Record<string, string> = {
+  department_id: '部门 #',
+  position_id: '岗位 #',
+  manager_id: '上级 #',
+  account_id: '账号 #',
+  branch_id: '分支 #',
+  enabled: '启用 ',
+  must_change_password: '待改密 ',
+}
 function summary(values: Record<string, string[]>) {
   return (
-    Object.values(values)
-      .flat()
-      .map((code) => labels.value[code] || code)
+    Object.entries(values)
+      .flatMap(([key, codes]) =>
+        codes.map(
+          (code) =>
+            (keys[key] ?? '') +
+            (labels.value[code] ||
+              ({ True: '是', False: '否' } as Record<string, string>)[code] ||
+              code),
+        ),
+      )
       .join('、') || '无'
   )
 }
@@ -86,8 +118,9 @@ function time(value: string) {
           <div>
             <h2>{{ actions[item.action] || item.action }}</h2>
             <p>
-              {{ item.target_type === 'account' ? '账号' : '角色' }} #{{ item.target_id }} ·
-              {{ item.actor }} #{{ item.actor_id }}
+              {{ types[item.target_type] }} #{{ item.target_id }} · {{ item.actor }} #{{
+                item.actor_id
+              }}
             </p>
             <p>{{ time(item.created_at) }} 北京时间</p>
             <p>{{ item.reason }} · {{ summary(item.after) }}</p>

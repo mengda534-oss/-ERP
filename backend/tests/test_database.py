@@ -54,16 +54,22 @@ def test_baseline_and_recovery(database):
                 "account_roles",
                 "accounts",
                 "alembic_version",
+                "assignment_history",
                 "audit_events",
+                "branches",
                 "capabilities",
+                "companies",
+                "departments",
+                "employees",
                 "login_events",
+                "positions",
                 "role_capabilities",
                 "roles",
                 "sessions",
             ]
             assert conn.exec_driver_sql(
                 "SELECT version_num FROM alembic_version"
-            ).scalars().all() == ["0003"]
+            ).scalars().all() == ["0004"]
             conn.commit()
             response = client.get(READY)
             assert response.status_code == 200

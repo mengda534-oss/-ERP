@@ -1,4 +1,5 @@
 import { ref, shallowRef } from 'vue'
+import axios from 'axios'
 import { errorMessage, fieldErrors } from '../api/client'
 export function useRequest<T>() {
   const data = shallowRef<T>()
@@ -22,7 +23,7 @@ export function useRequest<T>() {
   return { data, loading, error, load }
 }
 
-export function useSubmit() {
+export function useSubmit(showBusinessError = false) {
   const busy = ref(false)
   const error = ref('')
   const fields = ref<Record<string, string>>({})
@@ -40,6 +41,15 @@ export function useSubmit() {
     } catch (cause) {
       fields.value = fieldErrors(cause)
       error.value = errorMessage(cause, true)
+      if (
+        showBusinessError &&
+        axios.isAxiosError(cause) &&
+        [409, 422].includes(cause.response?.status ?? 0)
+      ) {
+        const body = cause.response?.data
+        if (body?.message && body.request_id)
+          error.value = body.message + ' 请求编号 ' + body.request_id
+      }
       return false
     } finally {
       busy.value = false

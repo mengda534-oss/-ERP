@@ -49,6 +49,15 @@ ERP-002 的 GET /api/v1/ready 在限定超时内检查数据库连接及版本�
 
 按来源先聚合再合并，金额以 Decimal 计算。返回预算、实际、差异、原因、可见来源及规则版本。收入为零时 margin_rate 返回 null。立项和到期生成待办，预算与决算确认评估预警，核准工时和支出确认更新开放期来源，变更确认提醒调整后续计划。按业务键去重，事务失败一并回滚。
 
+## ERP-006 组织与员工接口
+
+前缀 /api/v1。管理端所有写请求带 Origin、X-CSRF-Token，返回 id、revision。更新附对应对象的 revision 和 reason。重复工号、重复绑定、版本冲突及最后管理员停用返回 409，非法汇报链返回 422。
+
+- GET /organization 提供 companies、branches、departments、positions 和可选上级、未绑定启用账号。POST /organization/{kind} 提交 name，部门可带 branch_id，岗位必带 role。PATCH /organization/{kind}/{id} 修改名称。
+- POST /employees 提交 number、name、department_id、position_id，可带 manager_id。PATCH /employees/{id} 部分更新，省略保留，manager_id 传 null 解除汇报。建档或后续编辑可指定 account_id 或 account（username、password）完成一次性关联。
+- GET /employees 支持 q（工号、姓名子串）、page、page_size。GET /employees/{id} 同范围，越界返回 404。GET /employees/{id}/history 按版本倒序返回任职快照，仅管理端可读。
+- POST /accounts/{id}/disable 与 /accounts/{id}/reset-password 使用账号版本，后者另带 password（12～128 字符），原因可选密码重置。GET /accounts 的 position_role 表示任职角色，roles 表示单独授权。
+
 ## ERP-005 接口
 
 前缀 /api/v1。登录、改密与 GET /auth/me 增加 roles 编码到名称映射、capabilities 数组及 scopes 按能力列出的范围数组。响应带 X-Request-ID，错误正文与审计共用该编号。
