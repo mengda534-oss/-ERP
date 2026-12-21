@@ -61,6 +61,7 @@ class AccountInfo(BaseModel):
     enabled: bool
     revision: int
     roles: list[str]
+    position_role: str | None
 
 
 class Option(BaseModel):
@@ -119,6 +120,7 @@ def accounts(
     return page_of(
         db,
         """SELECT a.id,a.username,a.enabled,a.revision,
+        (SELECT p.role FROM employees e JOIN positions p ON p.id=e.position_id WHERE e.account_id=a.id) position_role,
         ARRAY(SELECT role FROM account_roles WHERE account_id=a.id ORDER BY role) roles
         FROM accounts a WHERE strpos(a.username,lower(:username))>0""",
         {"username": username},

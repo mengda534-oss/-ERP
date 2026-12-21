@@ -18,12 +18,16 @@ roles 和 capabilities 使用唯一编码主键。account_roles、role_capabilit
 
 Alembic 事务执行一次种子与 initial_admin 回填。重复 upgrade head 保留手工配置。空库由 bootstrap 同事务创建账号和角色。降至 0002 删除五张授权审计表和账号修订列，只在一次性库演练。
 
+## 0004 组织与任职
+
+公司主键固定为 1。部门可直接属于总部，同一机构内名称唯一。工号规范为大写，员工与账号可选一对一。岗位引用业务角色。employees 保存当前部门、岗位、上级和修订号，assignment_history 以员工和修订号为主键，初次任职及三项关系变化时追加编号、名称、操作人和时间。上级、部门索引支持递归汇报与同部门查询。升级保留存量账号，回退删除六张组织相关表，仅在一次性库演练。
+
 ## 目标关系
 
 ~~~mermaid
 erDiagram
     COMPANY ||--o{ BRANCH : contains
-    BRANCH ||--o{ DEPARTMENT : contains
+    BRANCH o|--o{ DEPARTMENT : contains
     DEPARTMENT ||--o{ EMPLOYEE : assigns
     EMPLOYEE o|--o| ACCOUNT : binds
     ACCOUNT ||--o{ SESSION : owns

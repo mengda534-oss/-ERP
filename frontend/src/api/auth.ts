@@ -17,7 +17,7 @@ export interface Identity {
 
 export function safeReturn(value: unknown) {
   return typeof value === 'string' &&
-    /^\/(account|change-password|accounts|roles|audit-events)(?:[?#].*)?$/.test(value)
+    /^\/(account|change-password|accounts|roles|audit-events|employees)(?:[?#].*)?$/.test(value)
     ? value
     : '/account'
 }
@@ -87,7 +87,8 @@ export const useAuth = defineStore('auth', () => {
       busy.value = false
     }
   }
-  function can(capability: unknown) {
+  function can(capability: unknown): boolean {
+    if (Array.isArray(capability)) return capability.some(can)
     return (
       typeof capability === 'string' &&
       !!user.value &&

@@ -17,6 +17,7 @@ export interface Account {
   enabled: boolean
   revision: number
   roles: string[]
+  position_role: string | null
 }
 export interface AuditEvent {
   id: number
