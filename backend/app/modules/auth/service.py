@@ -8,6 +8,8 @@ from fastapi import HTTPException
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from app.modules.access.service import grants
+
 from .models import Account, LoginEvent, LoginSession
 from .schemas import ChangePassword, Identity, Login
 
@@ -27,8 +29,11 @@ def digest(token: str) -> str:
     return sha256(token.encode()).hexdigest()
 
 
-def identity(account: Account, session: LoginSession, token: str) -> Identity:
+def identity(
+    db: Session, account: Account, session: LoginSession, token: str
+) -> Identity:
     return Identity(
+        **grants(db, account.id).model_dump(),
         id=account.id,
         username=account.username,
         initial_admin=account.initial_admin,
@@ -46,7 +51,7 @@ def issue(db: Session, account: Account, action: str) -> tuple[Identity, str]:
         expires_at=datetime.now(timezone.utc) + LIFETIME,
     )
     db.add_all([session, LoginEvent(account_id=account.id, action=action)])
-    return identity(account, session, token), token
+    return identity(db, account, session, token), token
 
 
 def login(db: Session, data: Login, previous: str) -> tuple[Identity, str]:

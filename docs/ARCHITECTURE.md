@@ -31,7 +31,7 @@ flowchart LR
 
 ## 已接入的身份链路
 
-浏览器通过同源代理访问 /api/v1/auth。Pinia 经 /me 恢复身份，FastAPI 的 current_account 依赖从 PostgreSQL 复核会话和首次改密状态，后续授权复用同一请求 Session。模块路径为 backend/app/modules/auth。初始化使用本机命令，开发与生产共用 Alembic 0002。[流程及调试](learning/ERP-004.md)
+浏览器通过同源代理访问 /api/v1/auth。Pinia 经 /me 恢复身份，FastAPI 的 current_account 依赖从 PostgreSQL 复核会话和首次改密状态，授权复用同一请求 Session。模块路径为 backend/app/modules/auth。初始化使用本机命令，身份表来自 Alembic 0002。[流程及调试](learning/ERP-004.md)
 
 ## 项目经营数据流
 
@@ -40,3 +40,7 @@ flowchart LR
 ERP-009～012 先用人工确认的收入和成本来源完成闭环。013～014 将核准工时与有效费率、已确认采购及费用接到同一来源明细。决算引用来源快照，变更已锁期间须授权更正。确认事务同时写审计、预警及角色任务，月初月底调度补齐到期任务。016 复用 011 的汇总服务，018 扩展站内通知。
 
 域间调用经服务公开方法传递，写操作共享调用方的工作单元。数据库约束负责唯一性和关联完整性，服务处理跨行规则。金额、费率、工时以十进制字符串传输，时刻存 UTC 并按 Asia/Shanghai 展示，工作日保持本地日期。
+
+## ERP-005 授权边界
+
+Vue 路由元数据和按钮读取 Pinia 身份。API 的 modules/access/router.py 复用 current_account，service.py 读取当前授权并记录审计，scope.py 将关系转换为 SQL 条件。0003 迁移安装岗位字典。ERP-006 提供部门与汇报关系，ERP-008 提供负责人和成员关系。统计、报表和导出从同一受限查询派生。[完整流程](learning/ERP-005.md)

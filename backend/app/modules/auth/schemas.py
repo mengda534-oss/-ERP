@@ -3,6 +3,8 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field, SecretStr, StringConstraints
 
+from app.modules.access.service import Grants
+
 Username = Annotated[
     str,
     StringConstraints(
@@ -22,7 +24,7 @@ class ChangePassword(BaseModel):
     new_password: Password
 
 
-class Identity(BaseModel):
+class Identity(Grants):
     id: int
     username: str
     initial_admin: bool

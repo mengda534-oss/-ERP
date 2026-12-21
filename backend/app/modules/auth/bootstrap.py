@@ -1,14 +1,16 @@
 import getpass
 import sys
+from uuid import uuid4
 
 from pydantic import TypeAdapter, ValidationError
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings
 from app.core.database import managed_engine
+from app.modules.access.service import audit
 
 from .models import Account, LoginEvent
 from .schemas import Password, Username
@@ -33,6 +35,21 @@ def initialize(db: Session, username: str, password: str) -> bool:
         )
         if account_id is None:
             return False
+        db.execute(
+            text("INSERT INTO account_roles VALUES (:id,'admin')"), {"id": account_id}
+        )
+        audit(
+            db,
+            actor=account_id,
+            request_id=uuid4().hex,
+            action="account.bootstrap",
+            target_type="account",
+            target_id=str(account_id),
+            revision=1,
+            reason="首次初始化",
+            before={"roles": []},
+            after={"roles": ["admin"]},
+        )
         db.add(LoginEvent(account_id=account_id, action="initialized"))
         return True
 

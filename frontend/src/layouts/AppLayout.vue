@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, ref, watch, onMounted, onUnmounted } from 'vue'
+import { computed, nextTick, ref, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Expand, User } from '@element-plus/icons-vue'
 import { useAuth } from '../api/auth'
@@ -10,7 +10,11 @@ const router = useRouter()
 async function logout() {
   if ((await auth.submit('logout')) || !auth.user) await router.replace('/login')
 }
-const links = router.getRoutes().filter((item) => item.meta.icon)
+const links = computed(() =>
+  router
+    .getRoutes()
+    .filter((item) => item.meta.icon && (!item.meta.capability || auth.can(item.meta.capability))),
+)
 const drawer = ref(false)
 const heading = ref<HTMLElement>()
 const media = matchMedia('(min-width: 960px)')
@@ -66,7 +70,10 @@ watch(
           {{ auth.notice }}
         </p>
         <RouterView
-          v-if="!route.meta.protected || auth.user"
+          v-if="
+            !route.meta.protected ||
+            (auth.user && (!route.meta.capability || auth.can(route.meta.capability)))
+          "
           :key="String(auth.user?.id ?? 'guest') + route.path"
         />
       </main>

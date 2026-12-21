@@ -3,6 +3,7 @@ from secrets import compare_digest
 from typing import Annotated
 
 from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Request, Response
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.database import get_session
@@ -56,6 +57,9 @@ def current_account(
 ) -> Account:
     if request.method in ("GET", "HEAD"):
         return service.authenticate(db, token)[0]
+    if not token:
+        raise HTTPException(401, "请重新登录。")
+    db.execute(text("SELECT pg_advisory_xact_lock_shared(5005)"))
     account, _ = authenticated_write(request, db, token, x_csrf_token)
     if account.must_change_password:
         raise HTTPException(403, "请先修改初始密码。")
@@ -89,7 +93,7 @@ def login(
 @router.get("/me")
 def me(db: Database, token: Token = "") -> Identity:
     account, session = service.authenticate(db, token, allow_pending=True)
-    return service.identity(account, session, token)
+    return service.identity(db, account, session, token)
 
 
 @router.post("/change-password")

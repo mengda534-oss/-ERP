@@ -1,0 +1,48 @@
+.management {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap);
+  overflow-wrap: anywhere;
+}
+.management article {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  border-top: 1px solid var(--line);
+  padding-top: var(--gap);
+}
+.management article p,
+.management small {
+  color: var(--muted);
+  font-size: 14px;
+  font-weight: 400;
+  margin-top: 4px;
+}
+.management form.row {
+  align-items: flex-end;
+}
+.management .choice {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  cursor: pointer;
+}
+.management input[type='checkbox'] {
+  height: 20px;
+  width: 20px;
+  flex-shrink: 0;
+  accent-color: var(--primary);
+}
+.management h2 {
+  overflow-wrap: anywhere;
+}
+.management dialog header {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  .management form.row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

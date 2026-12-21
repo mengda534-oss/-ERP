@@ -48,3 +48,11 @@ ERP-002 的 GET /api/v1/ready 在限定超时内检查数据库连接及版本�
 按[任务卡](../TASKS.md#erp-009)划分 budgets、settlements、variance、warnings、costs 和 changes。示例 POST /api/v1/budgets/42/confirm 提交 {"month":"2026-01","revision":3} 并携带 Idempotency-Key。校验项目、周期、授权和完整性，返回基准 ID、确认版本与汇总。决算确认必须引用同项目同月基准。锁定后更正提供原版本及原因，重新计算受影响的累计指标。
 
 按来源先聚合再合并，金额以 Decimal 计算。返回预算、实际、差异、原因、可见来源及规则版本。收入为零时 margin_rate 返回 null。立项和到期生成待办，预算与决算确认评估预警，核准工时和支出确认更新开放期来源，变更确认提醒调整后续计划。按业务键去重，事务失败一并回滚。
+
+## ERP-005 接口
+
+前缀 /api/v1。登录、改密与 GET /auth/me 增加 roles 编码到名称映射、capabilities 数组及 scopes 按能力列出的范围数组。响应带 X-Request-ID，错误正文与审计共用该编号。
+
+- GET /accounts 按 username 子串查询，GET /roles 返回岗位及 options（编码、名称、范围、启用状态）。
+- PUT /accounts/{id}/roles 提交 roles 编码数组，PUT /roles/{code}/capabilities 提交 capabilities 编码数组。均为全量替换，附 revision、reason、Origin、X-CSRF-Token。原因取岗位调整、授权回收、临时支援或制度调整。成功返回 ok，过期或移除最后管理员返回 409。
+- GET /audit-events 支持 action、actor_id、target_id 精确匹配。账号和审计均支持 page、page_size，默认 1、20，每页最多 100。详情使用列表中的 before、after、revision、request_id。
