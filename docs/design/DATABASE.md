@@ -19,10 +19,18 @@ erDiagram
     ACCOUNT ||--o{ SESSION : owns
     EMPLOYEE ||--o{ CUSTOMER : manages
     CUSTOMER ||--o{ CONTACT : has
-    CUSTOMER ||--o{ OPPORTUNITY : tracks
-    OPPORTUNITY ||--o{ QUOTE : versions
-    OPPORTUNITY ||--o{ CONTRACT : signs
-    CONTRACT ||--o{ PAYMENT_MILESTONE : schedules
+    CUSTOMER ||--o{ CONTRACT : signs
+    PROJECT ||--o{ PROJECT_BUDGET : plans
+    PROJECT_BUDGET ||--|{ BUDGET_VERSION : versions
+    BUDGET_VERSION ||--o{ BUDGET_LINE : contains
+    BUDGET_VERSION ||--o{ MONTHLY_BASELINE : freezes
+    MONTHLY_BASELINE ||--o{ MONTHLY_SETTLEMENT : compares
+    MONTHLY_SETTLEMENT ||--o{ SETTLEMENT_LINE : includes
+    PROJECT ||--o{ PROJECT_CHANGE : changes
+    PROJECT ||--o| FINAL_SETTLEMENT : closes
+    PROJECT ||--o{ PROJECT_WARNING : triggers
+    PROJECT_WARNING ||--o{ USER_TASK : assigns
+
     CONTRACT ||--o{ PROJECT : funds
     PROJECT ||--o{ PROJECT_MEMBER : grants
     EMPLOYEE ||--o{ PROJECT_MEMBER : joins
@@ -33,30 +41,30 @@ erDiagram
     REVISION ||--o{ DECISION : records
     PROJECT o|--o{ PURCHASE : charges
     PROJECT o|--o{ EXPENSE : charges
-    CONTRACT ||--o{ INVOICE : bills
-    BALANCE ||--o{ ALLOCATION : offsets
-    SETTLEMENT ||--o{ ALLOCATION : splits
 ~~~
 
 ## 逻辑结构与约束
 
-主键默认 bigint identity。引用列为外键，常用外键和范围筛选列显式建索引。对业务历史使用停用、作废和关联更正。审计记录保留操作者和对象快照。金额使用 numeric(18,2)，工时 numeric(6,2)，税率用比例 numeric(9,6)，费率 numeric(18,4)。约束检查正数、日期顺序、精度与币种，舍入时点由业务规则确定。事件用 timestamptz，工作日和生效日期用 date。
+主键默认 bigint identity。引用列为外键，常用外键和范围筛选列显式建索引。对业务历史使用停用、作废和关联更正。审计记录保留操作者和对象快照。金额使用 numeric(18,2)，工时 numeric(6,2)，税率用比例 numeric(9,6)，费率 numeric(18,4)。约束按科目允许零金额，检查正工时、日期顺序、精度与币种，舍入时点由业务规则确定。事件用 timestamptz，工作日和生效日期用 date。
 
 | 阶段 | 数据结构 | 关键约束或索引 |
 | --- | --- | --- |
 | 004～005 | accounts、sessions、roles、capabilities、account_roles、role_capabilities、audit_events | 登录名规范化唯一，令牌摘要唯一，账号与到期时间索引，授权关系复合唯一；审计按对象、时刻、ID 查询 |
 | 006 | companies、branches、departments、positions、employees、assignment_history | 单例企业，工号唯一，直属经理自引用，账号可唯一关联员工。首位管理员可先建账号再绑定 |
-| 007～009 | customers、contacts、opportunities、quotes、quote_lines、contracts、payment_milestones | 客户与商机复合外键，报价编号与版本唯一，合同号唯一，负责人和付款日期索引 |
-| 010 | projects、project_members、stage_templates、project_stages、milestones、handovers | 合同与客户一致，成员按项目和员工唯一，里程碑用项目与阶段复合外键，模板按立项时复制 |
-| 011 | timesheets、timesheet_revisions、time_entries、timesheet_decisions | 员工、项目、周一唯一；修订号在单据内唯一，工作日在版本内唯一，决定引用版本 |
-| 012～013 | purchases、expenses、明细、categories、approval_policies、审批版本和决定 | 项目归属必填项目，公共归属项目为空；按单据、版本、步骤限制重复决定 |
-| 014 | invoices、balances、settlements、allocations | 往来绑定可追溯的唯一业务来源，分摊两端外键，资金请求按操作范围及幂等键唯一 |
-| 015～016 | cost_rates、成本与收入来源、报表投影 | 同岗位同币种有效区间互斥，来源与规则版本可追踪，按期间和授权维度汇总 |
+| 007 | customers、contacts、contracts | 合同号唯一，客户外键，有效期和金额检查 |
+| 008 | projects、project_members、stage_templates、project_stages、milestones、handovers | 项目号唯一，合同与客户复合外键，成员按项目和员工唯一，里程碑关联阶段 |
+| 009 | project_budgets、budget_versions、budget_lines、monthly_baselines、cost_categories | 项目内版本号唯一，版本、月首日期、科目、归属组合唯一。每项目年月唯一确认基准，复合外键校验版本归属 |
+| 010 | project_income_records、project_cost_records、monthly_settlements、settlement_lines | 来源类型、来源行、分摊行和修订唯一，决算绑定同项目同月基准，项目年月版本唯一，部分唯一索引限制一个有效确认版，明细保存来源快照 |
+| 012 | warning_rules、project_warnings、user_tasks | 规则保存生效期。项目、年月、来源类型、确认版本与预警类型唯一，任务按收件人及事件去重 |
+| 013 | timesheets、timesheet_revisions、time_entries、timesheet_decisions、cost_rates | 员工项目周一唯一，版本内工作日唯一，决定引用版本，同岗位币种费率有效期互斥 |
+| 014 | purchases、expenses、categories、approval_policies、分摊行和审批决定 | 公共支出项目为空，分摊关联项目，单据版本步骤限制重复审批 |
+| 015～016 | project_changes、final_settlements、报表投影 | 变更保留影响月份与前后值，每项目唯一最终快照，按期间和授权维度汇总 |
 | 017～020 | import_batches、import_rows、attachments、notifications、backup_runs | 批次与行号唯一，附件存储键唯一，收件人与事件去重，备份批次关联清单 |
 
 ## 并发和失败
 
-- 合同节点写入前锁合同，重新汇总其他节点。降额与节点写入使用同一把行锁。
+- 按项目、年月顺序锁定确认范围，比较修订号和幂等键。相同请求返回原结果，竞争版本返回 409。更正时旧版失效、新版生效、审计和预警同事务提交。
 - 工时跨项目共享日额度。先锁员工，再按固定顺序检查受影响日期的待核准与已核准记录，排除正在替换的版本。对状态和 revision 条件更新，影响零行返回 409。
-- 结算先按稳定顺序锁资金与往来记录，校验同币种、方向、可用额、未结额和幂等请求内容。分摊和审计任一步失败整笔回滚。
+- 归集先锁来源行，复核分摊总额和历史映射。人工记录转自动时关联原始来源并替代，经核对后才进入有效汇总。
+
 - 汇总只读取当前有效核准版本。覆盖范围、状态、日期和主键的索引需结合真实查询计划复核。

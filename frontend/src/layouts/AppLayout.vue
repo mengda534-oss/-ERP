@@ -20,7 +20,7 @@ onUnmounted(() => media.removeEventListener('change', resize))
 watch(
   () => route.path,
   async () => {
-    document.title = route.meta.title + ' · 伍德智营 ERP'
+    document.title = route.meta.title + ' · 伍德项目成本管理系统'
     await nextTick()
     heading.value?.focus()
   },
@@ -30,7 +30,7 @@ watch(
 <template>
   <div class="shell">
     <component :is="desktop ? 'aside' : AppDialog" v-model="drawer" title="主导航" class="drawer"
-      ><div v-if="desktop" class="brand"><b>W</b>伍德智营 ERP</div>
+      ><div v-if="desktop" class="brand"><b>W</b>伍德项目成本管理系统</div>
       <nav aria-label="主导航">
         <RouterLink v-for="link in links" :key="link.path" :to="link.path" @click="drawer = false"
           ><component :is="link.meta.icon" />{{ link.meta.title }}</RouterLink
@@ -47,7 +47,9 @@ watch(
           @click="drawer = true"
         >
           <Expand /></button
-        ><strong>{{ desktop ? '系统管理' : '伍德智营 ERP' }}</strong
+        ><strong>{{
+          desktop ? (route.name === 'demo' ? '项目管理' : '系统管理') : '伍德项目成本管理系统'
+        }}</strong
         ><span class="identity"><User />访客</span>
       </header>
       <main>
@@ -60,7 +62,7 @@ watch(
 <style scoped>
 .shell {
   display: grid;
-  grid-template-columns: 232px minmax(0, 1fr);
+  grid-template-columns: 258px minmax(0, 1fr);
   min-height: 100dvh;
 }
 aside {
@@ -78,7 +80,7 @@ nav a {
 }
 .brand {
   height: 88px;
-  font-size: 18px;
+  font-size: 17px;
   font-weight: 700;
   padding-left: 12px;
 }

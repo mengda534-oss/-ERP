@@ -63,7 +63,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app = FastAPI(
         lifespan=lifespan,
-        title="伍德智营 ERP",
+        title="伍德项目成本管理系统",
         openapi_url="/openapi.json" if settings.app_env == "development" else None,
     )
     app.add_exception_handler(HTTPException, handle_http_error)

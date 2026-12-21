@@ -16,7 +16,7 @@ ERP-002 的 GET /api/v1/ready 在限定超时内检查数据库连接及版本�
 - 401 需要登录，403 缺少动作能力，404 资源不可见，409 修订或状态冲突，422 输入无效。字段错误返回 fields 路径。记录日志时排除业务正文和凭证。
 - 传输工作日使用 YYYY-MM-DD，时刻使用带时区 ISO 字符串。金额和工时以十进制字符串进入 Decimal。写请求携带来源及 CSRF 校验材料，更新指定 revision。
 
-## 目标请求示例 · ERP-011
+## 目标请求示例 · ERP-013
 
 员工提交 POST /api/v1/timesheets，服务端从会话取员工身份。
 
@@ -29,3 +29,9 @@ ERP-002 的 GET /api/v1/ready 在限定超时内检查数据库连接及版本�
 ~~~json
 {"code":"validation_error","message":"请检查工时明细","request_id":"example-17","fields":{"entries.0.hours":"小时数必须大于零"}}
 ~~~
+
+## 项目服务契约
+
+按[任务卡](../TASKS.md#erp-009)划分 budgets、settlements、variance、warnings、costs 和 changes。示例 POST /api/v1/budgets/42/confirm 提交 {"month":"2026-01","revision":3} 并携带 Idempotency-Key。校验项目、周期、授权和完整性，返回基准 ID、确认版本与汇总。决算确认必须引用同项目同月基准。锁定后更正提供原版本及原因，重新计算受影响的累计指标。
+
+按来源先聚合再合并，金额以 Decimal 计算。返回预算、实际、差异、原因、可见来源及规则版本。收入为零时 margin_rate 返回 null。立项和到期生成待办，预算与决算确认评估预警，核准工时和支出确认更新开放期来源，变更确认提醒调整后续计划。按业务键去重，事务失败一并回滚。
