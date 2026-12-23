@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import func, select, text
 
+from app.core.numbering import NumberedResult, number_order
 from app.modules.access.router import Page, Paging, lock_policy, require
 from app.modules.access.scope import detail
 from app.modules.access.service import check_revision
@@ -34,7 +35,11 @@ read = [Depends(directory_reader)]
 @router.get("/customer-owners", dependencies=read)
 def list_owners(db: Database, actor: int = manage) -> list[s.Owner]:
     query = owners(db, actor)
-    return db.execute(query.order_by(query.selected_columns.number)).mappings().all()
+    return (
+        db.execute(query.order_by(*number_order(query.selected_columns.number)))
+        .mappings()
+        .all()
+    )
 
 
 def check_owner(db, actor, id):
@@ -188,7 +193,7 @@ def contract(id: Id, db: Database, actor: int = manage) -> s.Contract:
 @router.post("/contracts", dependencies=read)
 def sign(
     data: s.ContractCreate, db: Database, request: Request, actor: int = manage
-) -> Saved:
+) -> NumberedResult:
     get_row(db, actor, customers, data.customer_id)
     return persist(
         db,

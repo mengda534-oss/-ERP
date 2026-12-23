@@ -3,6 +3,7 @@ import { ref, computed } from 'vue'
 import { kinds, type Kind, type Organization, type Unit, save } from '../api/people'
 import { useAuth } from '../api/auth'
 import AppDialog from '../components/AppDialog.vue'
+import UnitNamePicker from '../components/UnitNamePicker.vue'
 import { useSubmit } from '../components/useRequest'
 const props = defineProps<{ org: Organization; roles: Record<string, string> }>()
 const emit = defineEmits<{ saved: [] }>()
@@ -14,6 +15,17 @@ const open = ref(false),
   name = ref(''),
   branch = ref<number | null>(null),
   role = ref('employee')
+const taken = computed(() => {
+  if (kind.value !== 'positions' && kind.value !== 'departments') return []
+  return props.org[kind.value]
+    .filter(
+      (item) =>
+        item.id !== target.value?.id &&
+        (kind.value === 'positions' || item.branch_id === branch.value),
+    )
+    .map((item) => item.name)
+})
+const duplicate = computed(() => taken.value.includes(name.value))
 const groups = computed(() =>
   [null, ...props.org.branches].map((unit) => ({
     unit,
@@ -25,11 +37,12 @@ function edit(key: Kind, item?: Unit) {
   kind.value = key
   target.value = item
   name.value = item?.name ?? ''
-  branch.value = null
+  branch.value = item?.branch_id ?? null
   role.value = 'employee'
   open.value = true
 }
 async function persist() {
+  if (!name.value || duplicate.value) return
   const item = target.value
   const path = '/organization/' + kind.value
   const data = item
@@ -82,20 +95,40 @@ async function persist() {
     <el-button v-else type="primary" @click="edit('companies')">新增公司</el-button>
     <AppDialog v-model="open" :busy="busy" :title="(target ? '重命名' : '新增') + kinds[kind]">
       <form class="management" @submit.prevent="persist">
-        <label>名称<input v-model.trim="name" maxlength="80" required /></label>
         <label v-if="!target && kind === 'departments'"
           >所属机构<select v-model="branch">
             <option :value="null">总部</option>
             <option v-for="b in org.branches" :key="b.id" :value="b.id">{{ b.name }}</option>
           </select></label
         >
+        <UnitNamePicker
+          v-if="open && (kind === 'positions' || kind === 'departments')"
+          v-model="name"
+          :kind="kind"
+          :taken="taken"
+        />
+        <label v-else-if="open">名称<input v-model.trim="name" maxlength="80" required /></label>
+        <p v-if="duplicate" role="alert">
+          {{ kind === 'departments' ? '该机构已有同名部门' : '已有同名岗位' }}，请选择其他名称。
+        </p>
         <label v-if="!target && kind === 'positions'"
           >岗位角色<select v-model="role">
             <option v-for="(label, key) in roles" :key="key" :value="key">{{ label }}</option>
           </select></label
         >
         <p v-if="error" role="alert">{{ Object.values(fields)[0] || error }}</p>
-        <el-button native-type="submit" type="primary" :loading="busy">保存</el-button>
+        <small v-if="kind === 'positions'"
+          >权限由岗位角色决定。{{
+            target ? '当前角色为' + roles[target.role!] : '请选择与职责相符的角色'
+          }}。</small
+        >
+        <el-button
+          native-type="submit"
+          type="primary"
+          :disabled="!name || duplicate"
+          :loading="busy"
+          >保存</el-button
+        >
       </form></AppDialog
     >
   </aside>

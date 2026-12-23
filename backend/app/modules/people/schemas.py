@@ -59,12 +59,15 @@ class Credentials(Input):
 
 
 class EmployeeCreate(Named):
-    number: Annotated[
-        str,
-        StringConstraints(
-            strip_whitespace=True, to_upper=True, pattern=r"^[A-Za-z0-9_-]{1,32}$"
-        ),
-    ]
+    number: (
+        Annotated[
+            str,
+            StringConstraints(
+                strip_whitespace=True, to_upper=True, pattern=r"^[A-Za-z0-9_-]{1,32}$"
+            ),
+        ]
+        | None
+    ) = None
     department_id: Id
     position_id: Id
     manager_id: Id | None = None

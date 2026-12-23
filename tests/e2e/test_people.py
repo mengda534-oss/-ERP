@@ -42,9 +42,18 @@ def test_directory(isolated_api, width):
             fill("密码", secret)
             click("登录")
 
-        def unit(kind, name, option=None):
+        def unit(kind, name, option=None, custom=False):
             click("新增" + kind)
-            fill("名称", name)
+            if kind in ("公司", "分支"):
+                fill("名称", name)
+            elif custom:
+                click("自定义")
+                fill(kind + "名称", name)
+                click("常用" + kind)
+                click("自定义")
+                expect(page.get_by_label(kind + "名称", exact=True)).to_have_value(name)
+            else:
+                click(name)
             if option:
                 choose(*option)
             click("保存")
@@ -53,7 +62,10 @@ def test_directory(isolated_api, width):
 
         def staff(number, name, account=False):
             click("新增员工")
-            fill("工号", number)
+            expect(page.get_by_label("工号", exact=True)).to_have_count(0)
+            if number == "002":
+                choose("工号生成方式", "使用已有工号")
+                fill("工号", number)
             fill("姓名", name)
             if account:
                 choose("岗位", "主管 · 项目经理")
@@ -61,15 +73,31 @@ def test_directory(isolated_api, width):
                 fill("登录账号", "leader")
                 fill("临时密码", password)
             click("确认新增员工")
-            expect(page.locator("article").filter(has_text=name)).to_be_visible()
+            expect(page.locator("article").filter(has_text=name)).to_contain_text(
+                number
+            )
 
         login("admin", password)
         unit("公司", "伍德")
         unit("分支", "华东")
-        unit("部门", "研发")
-        unit("部门", "实施", ("所属机构", "华东"))
-        unit("岗位", "工程师")
-        unit("岗位", "主管", ("岗位角色", "项目经理"))
+        unit("部门", "研发部")
+        click("新增部门")
+        dialog = page.get_by_role("dialog")
+        expect(dialog.get_by_role("button", name="研发部")).to_be_disabled()
+        choose("所属机构", "华东")
+        expect(dialog.get_by_role("button", name="研发部")).to_be_enabled()
+        click("关闭")
+        unit("部门", "实施", ("所属机构", "华东"), custom=True)
+        unit("岗位", "软件工程师")
+        unit("岗位", "主管", ("岗位角色", "项目经理"), custom=True)
+        click("软件工程师 · 普通员工")
+        click("自定义")
+        fill("岗位名称", "主管")
+        expect(dialog.get_by_role("button", name="保存")).to_be_disabled()
+        click("常用岗位")
+        click("后端工程师")
+        click("保存")
+        expect(page.get_by_role("button", name="后端工程师 · 普通员工")).to_be_visible()
         staff("001", "张经理", True)
         staff("002", "小李")
         staff("003", "小吴")
@@ -114,19 +142,28 @@ def test_directory(isolated_api, width):
             "test@example.org"
         )
         click("签订合同")
+        choose("合同号生成方式", "使用已有合同号")
         fill("合同号", "WD-007")
+        choose("合同号生成方式", "保存时自动编号")
+        expect(page.get_by_label("合同号", exact=True)).to_have_count(0)
         fill("开始日期", "2026-12-01")
         fill("结束日期", "2027-02-01")
         fill("含税金额", "1060")
-        fill("税率（比例）", "0.06")
+        choose("税率", "6%")
         expect(page.get_by_role("dialog")).to_contain_text("税额 60.00 · 未税 1000.00")
         click("确认签订合同")
         click("修订合同")
+        expect(page.get_by_role("combobox", name="税率")).to_have_value("6")
+        choose("税率", "自定义")
+        fill("自定义税率（%）", "2.5")
         fill("含税金额", "2120")
         click("确认修订合同")
-        expect(page.locator("article").filter(has_text="WD-007")).to_contain_text(
+        expect(page.locator("article").filter(has_text="HT-0001")).to_contain_text(
             "2120.00"
         )
+        click("修订合同")
+        expect(page.get_by_label("自定义税率（%）")).to_have_value("2.5")
+        click("关闭")
         click("修订历史")
         history = page.get_by_role("dialog")
         expect(history).to_contain_text("1060.00")

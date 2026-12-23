@@ -9,6 +9,7 @@ import { useRequest, useSubmit } from '../components/useRequest'
 import PageNav from '../components/PageNav.vue'
 import RequestState from '../components/RequestState.vue'
 import AppDialog from '../components/AppDialog.vue'
+import AutomaticNumber from '../components/AutomaticNumber.vue'
 import OrganizationTree from './OrganizationTree.vue'
 import './management.css'
 const auth = useAuth()
@@ -109,6 +110,7 @@ async function persist() {
     user = auth.user,
     action = mode.value
   if (!user || !admin.value) return
+  let message = titles[action] + '成功'
   const ok = await submit(async () => {
     if (item && (action === 'disable' || action === 'reset-password')) {
       await save(
@@ -122,10 +124,12 @@ async function persist() {
       )
       return
     }
-    await save(
+    const saved = await save(
       item ? '/employees/' + item.id : '/employees',
       {
-        ...(item ? { revision: item.revision, reason: reason.value } : { number: number.value }),
+        ...(item
+          ? { revision: item.revision, reason: reason.value }
+          : { number: number.value || undefined }),
         name: name.value,
         department_id: department.value,
         position_id: position.value,
@@ -137,10 +141,11 @@ async function persist() {
       user.csrf_token,
       !!item,
     )
+    if (!item) message += ' · 工号 ' + saved.number
   })
   if (!ok) return
   open.value = false
-  notice.value = titles[action] + '成功'
+  notice.value = message
   if (!item) {
     query.value = ''
     keyword.value = ''
@@ -228,14 +233,13 @@ async function persist() {
       >
       <form v-else class="management" @submit.prevent="persist">
         <template v-if="mode === 'add' || mode === 'edit'">
-          <label v-if="!target"
-            >工号<input
-              v-model.trim="number"
-              required
-              maxlength="32"
-              pattern="[A-Za-z0-9_\-]+"
-              placeholder="字母、数字、下划线或短横线"
-          /></label>
+          <AutomaticNumber
+            v-if="!target"
+            v-model="number"
+            label="工号"
+            :limit="32"
+            pattern="[A-Za-z0-9_\-]+"
+          />
           <label>姓名<input v-model.trim="name" required maxlength="80" /></label>
           <label
             >部门<select v-model="department" required>

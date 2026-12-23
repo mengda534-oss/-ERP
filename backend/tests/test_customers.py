@@ -121,6 +121,41 @@ def test_transfer_and_scope(sales):
     assert "123456" not in admin.get(API + "audit-events").text
 
 
+def test_contract_numbers(sales):
+    admin, user, engine = sales
+    automatic = {k: v for k, v in DEAL.items() if k != "number"}
+    for number in ("HT-9", "HT-2", "ZZ-2026"):
+        assert admin.post(CONTRACTS, json=DEAL | {"number": number}).is_success
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "ALTER TABLE audit_events ADD CONSTRAINT reject CHECK (action <> 'contract.create') NOT VALID"
+            )
+        )
+    assert user.post(CONTRACTS, json=automatic).status_code == 503
+    with engine.begin() as conn:
+        conn.execute(text("ALTER TABLE audit_events DROP CONSTRAINT reject"))
+    gate = Barrier(2)
+
+    def sign(client):
+        gate.wait()
+        return client.post(CONTRACTS, json=automatic).json()["number"]
+
+    with ThreadPoolExecutor(2) as pool:
+        assert sorted(pool.map(sign, [admin, user])) == ["HT-0010", "HT-0011"]
+    assert [item["number"] for item in user.get(CONTRACTS).json()["items"]] == [
+        "HT-2",
+        "HT-9",
+        "HT-0010",
+        "HT-0011",
+        "ZZ-2026",
+    ]
+    assert (
+        user.get(CONTRACTS + "?page=2&page_size=2").json()["items"][0]["number"]
+        == "HT-0010"
+    )
+
+
 def test_amendment_race_and_rollback(sales):
     admin, user, engine = sales
     gate = Barrier(2)

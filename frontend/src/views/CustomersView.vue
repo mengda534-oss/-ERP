@@ -4,10 +4,19 @@ import { useRoute, useRouter } from 'vue-router'
 import { useAuth } from '../api/auth'
 import { client } from '../api/client'
 import { save } from '../api/people'
-import { workspace, breakdown, type Contract, type Contact, type Version } from '../api/customers'
+import {
+  workspace,
+  breakdown,
+  ratePercent,
+  rateRatio,
+  type Contract,
+  type Contact,
+  type Version,
+} from '../api/customers'
 import { useRequest, useSubmit } from '../components/useRequest'
 import RequestState from '../components/RequestState.vue'
 import AppDialog from '../components/AppDialog.vue'
+import AutomaticNumber from '../components/AutomaticNumber.vue'
 import PageNav from '../components/PageNav.vue'
 import './management.css'
 const route = useRoute(),
@@ -18,6 +27,7 @@ const { submit, error: failure, busy, clear } = useSubmit(true)
 const versions = useRequest<Version[]>()
 const detail = computed(() => data.value?.detail)
 const list = computed(() => data.value?.list ?? detail.value?.contracts)
+const notice = ref('')
 const page = ref(1),
   keyword = ref(''),
   query = ref('')
@@ -43,7 +53,12 @@ const start = ref(''),
   end = ref(''),
   currency = ref('CNY'),
   gross = ref(''),
-  rate = ref('')
+  selectedRate = ref(''),
+  customRate = ref('')
+const rates = ['0', '1', '3', '5', '6', '9', '13']
+const rate = computed(() =>
+  rateRatio(selectedRate.value === 'custom' ? customRate.value : selectedRate.value),
+)
 const amounts = computed(() => breakdown(gross.value, rate.value))
 function reload(next = page.value) {
   page.value = next
@@ -53,6 +68,7 @@ watch(
   [() => route.query.customer, () => auth.user?.id, () => auth.user?.capabilities.join()],
   () => {
     open.value = false
+    notice.value = ''
     if (auth.user) void reload(1)
   },
   { immediate: true },
@@ -68,6 +84,7 @@ function history() {
 }
 function show(action: keyof typeof titles, item?: Contact | Contract) {
   clear()
+  notice.value = ''
   mode.value = action
   contact.value = item && 'channel' in item ? item : undefined
   contract.value = item && 'number' in item ? item : undefined
@@ -80,7 +97,9 @@ function show(action: keyof typeof titles, item?: Contact | Contract) {
   end.value = deal?.ends_on ?? ''
   currency.value = deal?.currency ?? 'CNY'
   gross.value = deal?.gross ?? ''
-  rate.value = deal?.tax_rate ?? ''
+  const percent = deal ? ratePercent(deal.tax_rate) : ''
+  customRate.value = percent && !rates.includes(percent) ? percent : ''
+  selectedRate.value = customRate.value ? 'custom' : percent
   if (action === 'history') void history()
   open.value = true
 }
@@ -112,7 +131,12 @@ async function persist() {
     }
     const old = contract.value
     if (old) return send('/contracts/' + old.id, { ...terms, revision: old.revision }, true)
-    return send('/contracts', { ...terms, customer_id: id, number: number.value })
+    const saved = await send('/contracts', {
+      ...terms,
+      customer_id: id,
+      number: number.value || undefined,
+    })
+    notice.value = '签订成功 · 合同号 ' + saved.number
   })
   if (ok) {
     open.value = false
@@ -136,6 +160,7 @@ function stamp(value: string) {
         ><el-button type="primary" :disabled="!data" @click="show('add')">新增客户</el-button>
       </form>
     </div>
+    <p v-if="notice" role="status" class="success">{{ notice }}</p>
     <RequestState
       :loading="loading"
       :error="error"
@@ -191,8 +216,8 @@ function stamp(value: string) {
               <p>{{ item.starts_on }} 至 {{ item.ends_on }}</p>
               <strong>{{ item.currency }} 含税 {{ item.gross }}</strong>
               <p>
-                税率 {{ Number((Number(item.tax_rate) * 100).toFixed(4)) }}% · 税额 {{ item.tax }} ·
-                未税 {{ breakdown(item.gross, item.tax_rate)?.net }}
+                税率 {{ ratePercent(item.tax_rate) }}% · 税额 {{ item.tax }} · 未税
+                {{ breakdown(item.gross, item.tax_rate)?.net }}
               </p>
             </div>
             <div class="row">
@@ -222,10 +247,8 @@ function stamp(value: string) {
               <b>{{ v.snapshot.number }} · 第 {{ v.snapshot.revision }} 版</b>
               <p>{{ v.snapshot.starts_on }} 至 {{ v.snapshot.ends_on }}</p>
               <p>
-                {{ v.snapshot.currency }} 含税 {{ v.snapshot.gross }} · 税率（比例）{{
-                  v.snapshot.tax_rate
-                }}
-                · 税额 {{ v.snapshot.tax }}
+                {{ v.snapshot.currency }} 含税 {{ v.snapshot.gross }} · 税率
+                {{ ratePercent(v.snapshot.tax_rate) }}% · 税额 {{ v.snapshot.tax }}
               </p>
               <p>操作人 #{{ v.actor_id }} · {{ stamp(v.created_at) }} 北京时间</p>
             </div>
@@ -258,13 +281,9 @@ function stamp(value: string) {
           ><label>电话或邮箱<input v-model.trim="channel" required maxlength="80" /></label
         ></template>
         <template v-if="mode === 'sign' || mode === 'revise'"
-          ><label
-            >合同号<input
-              v-model.trim="number"
-              :readonly="!!contract"
-              required
-              maxlength="64" /></label
-          ><label>开始日期<input v-model="start" type="date" required /></label
+          ><p v-if="contract">合同号 {{ contract.number }}</p>
+          <AutomaticNumber v-else-if="open" v-model="number" label="合同号" :limit="64" />
+          <label>开始日期<input v-model="start" type="date" required /></label
           ><label>结束日期<input v-model="end" type="date" :min="start" required /></label
           ><label
             >币种<select v-model="currency">
@@ -277,15 +296,24 @@ function stamp(value: string) {
               placeholder="1060.00"
               required /></label
           ><label
-            >税率（比例）<input
-              v-model.trim="rate"
+            >税率<select v-model="selectedRate" required>
+              <option value="" disabled>请选择税率</option>
+              <option v-for="percent in rates" :key="percent" :value="percent">
+                {{ percent }}%
+              </option>
+              <option value="custom">自定义</option>
+            </select></label
+          >
+          <label v-if="selectedRate === 'custom'"
+            >自定义税率（%）<input
+              v-model.trim="customRate"
               inputmode="decimal"
-              placeholder="6% 填 0.06"
+              placeholder="例如 2.5"
               required
           /></label>
           <p v-if="amounts" aria-live="polite">税额 {{ amounts.tax }} · 未税 {{ amounts.net }}</p>
           <small v-else
-            >含税金额须为正，最多两位小数。税率为 0 至 1，最多六位小数。</small
+            >含税金额须为正，最多两位小数。税率为 0% 至 100%，最多四位小数。</small
           ></template
         >
         <p v-if="failure" role="alert">{{ failure }}</p>
