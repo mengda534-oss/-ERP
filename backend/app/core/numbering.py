@@ -13,12 +13,19 @@ class NumberedResult(BaseModel):
     number: str
 
 
-def allocate(db, kind: Literal["employees", "contracts"], supplied: str | None):
+def allocate(
+    db, kind: Literal["employees", "contracts", "projects"], supplied: str | None
+):
     # All creates, including imports with an explicit number, share the series lock.
     if kind == "employees":
         lock, prefix, width, limit = 5006, "", 3, 32
         statement = text(
             "SELECT max(number::numeric) FROM employees WHERE number ~ '^[0-9]+$'"
+        )
+    elif kind == "projects":
+        lock, prefix, width, limit = 5008, "XM-", 4, 64
+        statement = text(
+            "SELECT max(substr(number,4)::numeric) FROM projects WHERE number ~ '^XM-[0-9]+$'"
         )
     else:
         lock, prefix, width, limit = 5007, "HT-", 4, 64

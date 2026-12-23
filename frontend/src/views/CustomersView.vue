@@ -223,6 +223,12 @@ function stamp(value: string) {
             <div class="row">
               <el-button @click="show('revise', item)">修订合同</el-button
               ><el-button @click="show('history', item)">修订历史</el-button>
+              <el-button
+                v-if="auth.can('project.edit') && auth.can('project.read')"
+                type="primary"
+                @click="router.push({ path: '/projects', query: { contract: item.id } })"
+                >从合同立项</el-button
+              >
             </div>
           </article>
         </section>

@@ -17,7 +17,7 @@ export interface Identity {
 
 export function safeReturn(value: unknown) {
   return typeof value === 'string' &&
-    /^\/(account|change-password|accounts|roles|audit-events|employees|customers)(?:[?#].*)?$/.test(
+    /^\/(account|change-password|accounts|roles|audit-events|employees|customers|projects)(?:[?#].*)?$/.test(
       value,
     )
     ? value

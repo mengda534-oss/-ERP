@@ -56,7 +56,11 @@ watch(
         >
           <Expand /></button
         ><strong>{{
-          desktop ? (route.name === 'demo' ? '项目管理' : '系统管理') : '伍德项目成本管理系统'
+          desktop
+            ? ['demo', 'projects'].includes(String(route.name))
+              ? '项目管理'
+              : '系统管理'
+            : '伍德项目成本管理系统'
         }}</strong>
         <div class="identity">
           <RouterLink :to="auth.user ? '/account' : '/login'"
