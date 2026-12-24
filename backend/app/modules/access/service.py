@@ -78,12 +78,47 @@ def audit(
         "项目立项",
         "项目维护",
         "阶段模板",
+        "预算编制",
+        "预算调整",
+        "预算确认",
     ],
     before: dict,
     after: dict,
 ):
-    # 仅收录授权字典编码、关联编号和状态。
+    # 仅收录授权字典编码、关联编号和状态；新增业务摘要仍以字符串列表保存。
     def summary(values):
+        if target_type in ("budget_versions", "monthly_baselines"):
+            allowed = (
+                "version_id",
+                "version_no",
+                "base_version_id",
+                "status",
+                "kind",
+                "year",
+                "month",
+                "revenue",
+                "cost",
+                "gross",
+                "total_revenue",
+                "before_revenue",
+                "after_revenue",
+                "before_cost",
+                "after_cost",
+                "affected_months",
+                "line_count",
+                "version_ids",
+                "contract_revision",
+                "currency",
+                "threshold",
+            )
+            return json.dumps(
+                {
+                    key: [str(values[key])]
+                    for key in allowed
+                    if values.get(key) is not None
+                },
+                ensure_ascii=False,
+            )
         result = {}
         for key in ("roles", "capabilities"):
             if key in values:

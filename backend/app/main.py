@@ -16,6 +16,7 @@ from app.core.database import database_engine, database_ready
 from app.modules.access.router import router as access_router
 from app.modules.auth.router import router
 from app.modules.auth.schemas import ApiError
+from app.modules.budgets.router import router as budgets_router
 from app.modules.customers.router import router as customers_router
 from app.modules.people.router import router as people_router
 from app.modules.projects.router import router as projects_router
@@ -40,6 +41,18 @@ async def validation_error(request: Request, exc: RequestValidationError):
 
 
 async def database_error(request: Request, exc: SQLAlchemyError):
+    sqlstate = getattr(getattr(exc, "orig", None), "sqlstate", None)
+    logger.warning(
+        "database_error request_id=%s type=%s sqlstate=%s",
+        request.state.request_id,
+        type(exc).__name__,
+        sqlstate,
+    )
+    if sqlstate in ("40001", "40P01"):
+        # 死锁或序列化冲突已由会话回滚；按并发修订冲突交给客户端核对重试。
+        return await handle_http_error(
+            request, HTTPException(409, "并发操作冲突，请刷新后重试。")
+        )
     return await handle_http_error(request, HTTPException(503, "数据库尚未就绪"))
 
 
@@ -94,6 +107,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(people_router)
     app.include_router(customers_router)
     app.include_router(projects_router)
+    app.include_router(budgets_router)
     app.add_exception_handler(RequestValidationError, validation_error)
     app.add_exception_handler(SQLAlchemyError, database_error)
 

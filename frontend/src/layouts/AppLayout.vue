@@ -57,7 +57,7 @@ watch(
           <Expand /></button
         ><strong>{{
           desktop
-            ? ['demo', 'projects'].includes(String(route.name))
+            ? ['demo', 'projects', 'project-budget'].includes(String(route.name))
               ? '项目管理'
               : '系统管理'
             : '伍德项目成本管理系统'

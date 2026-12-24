@@ -170,6 +170,14 @@ async function persist() {
           @click="$router.push({ path: '/customers', query: { customer: item.customer_id } })"
           >查看客户合同</el-button
         >
+        <el-button
+          v-if="auth.can('margin.read')"
+          type="primary"
+          @click="$router.push({ name: 'project-budget', params: { id: item.id } })"
+          >{{
+            item.status === '待编预算' && auth.can('budget.edit') ? '预算编制' : '预算管理'
+          }}</el-button
+        >
         <template v-if="item.can_edit"
           ><el-button @click="show('base')">修改资料</el-button
           ><el-button @click="show('team')">调整成员</el-button

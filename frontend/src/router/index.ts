@@ -76,6 +76,12 @@ export const router = createRouter({
       },
     },
     {
+      path: '/projects/:id/budget',
+      name: 'project-budget',
+      component: () => import('../views/BudgetView.vue'),
+      meta: { title: '预算管理', protected: true, capability: 'margin.read' },
+    },
+    {
       path: '/accounts',
       name: 'accounts',
       component: () => import('../views/AccessView.vue'),
