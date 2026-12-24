@@ -75,3 +75,9 @@ GET /contracts 支持客户编号 customer_id、合同号 q 和分页。POST /co
 - GET /accounts 按 username 子串查询，GET /roles 返回岗位及 options（编码、名称、范围、启用状态）。
 - PUT /accounts/{id}/roles 提交 roles 编码数组，PUT /roles/{code}/capabilities 提交 capabilities 编码数组。均为全量替换，附 revision、reason、Origin、X-CSRF-Token。原因取岗位调整、授权回收、临时支援或制度调整。成功返回 ok，过期或移除最后管理员返回 409。
 - GET /audit-events 支持 action、actor_id、target_id 精确匹配。账号和审计均支持 page、page_size，默认 1、20，每页最多 100。详情使用列表中的 before、after、revision、request_id。
+
+## ERP-008 项目接口
+
+前缀 /api/v1。GET /projects 支持 q、kind、status、page、page_size 和 sort（number、start、newest）。先按 project.read 范围过滤，再统计和排序分页。GET /project-candidates 返回可选择的经理和成员。GET /stage-templates 读取模板，POST 同一路径按 name 和 stages 数组新增。
+
+POST /projects 以 creator_id 与 submission 去重，合同版本过期返回 409。GET /projects/{id} 返回项目、团队、阶段、里程碑、各版历史、权限和可见合同。PATCH 同一路径携带 revision 和 reason，按需提交基本字段、threshold、完整 member_ids、单个 stage 或 milestone。里程碑省略 id 即新增。POST /projects/{id}/handover 额外提交 lead_id 与 keep_previous。失去范围返回 404，权限不足返回 403，计划无效返回 422，旧版写入返回 409。见[完整示例](../learning/ERP-008.md)。

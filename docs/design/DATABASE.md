@@ -70,7 +70,7 @@ erDiagram
 | 004～005 | accounts、sessions、roles、capabilities、account_roles、role_capabilities、audit_events | 登录名规范化唯一，令牌摘要唯一，账号与到期时间索引，授权关系复合唯一；审计按对象、时刻、ID 查询 |
 | 006 | companies、branches、departments、positions、employees、assignment_history | 单例企业，工号唯一，直属经理自引用，账号可唯一关联员工。首位管理员可先建账号再绑定 |
 | 007 | customers、contacts、contracts、customer_transfers、contract_revisions | 合同号唯一，客户外键，有效期和金额检查 |
-| 008 | projects、project_members、stage_templates、project_stages、milestones、handovers | 项目号唯一，合同与客户复合外键，成员按项目和员工唯一，里程碑关联阶段 |
+| 008 | projects、project_members、stage_templates、project_stages、milestones、handovers、project_history | 项目号唯一，合同与客户复合外键，成员按项目和员工唯一，里程碑关联阶段 |
 | 009 | project_budgets、budget_versions、budget_lines、monthly_baselines、cost_categories | 项目内版本号唯一，版本、月首日期、科目、归属组合唯一。每项目年月唯一确认基准，复合外键校验版本归属 |
 | 010 | project_income_records、project_cost_records、monthly_settlements、settlement_lines | 来源类型、来源行、分摊行和修订唯一，决算绑定同项目同月基准，项目年月版本唯一，部分唯一索引限制一个有效确认版，明细保存来源快照 |
 | 012 | warning_rules、project_warnings、user_tasks | 规则保存生效期。项目、年月、来源类型、确认版本与预警类型唯一，任务按收件人及事件去重 |
@@ -86,3 +86,7 @@ erDiagram
 - 归集先锁来源行，复核分摊总额和历史映射。人工记录转自动时关联原始来源并替代，经核对后才进入有效汇总。
 
 - 汇总只读取当前有效核准版本。覆盖范围、状态、日期和主键的索引需结合真实查询计划复核。
+
+## 0006 项目计划
+
+项目引用立项时的合同版本，保留业务编号和创建者提交键两组唯一约束。项目与阶段、阶段与里程碑为一对多。项目行锁串行化成员、计划及交接写入。project_history 保留每个修订号的快照和操作信息，handovers 通过项目与修订号引用历史。升级从 0005 新增七张表并预置三套模板。降级移除这七张表及项目数据，回退验证使用一次性库。

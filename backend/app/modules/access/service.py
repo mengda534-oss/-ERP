@@ -69,7 +69,15 @@ def audit(
     revision: int,
     reason: Reason
     | Literal[
-        "首次初始化", "客户建档", "资料维护", "负责人交接", "合同签订", "合同修订"
+        "首次初始化",
+        "客户建档",
+        "资料维护",
+        "负责人交接",
+        "合同签订",
+        "合同修订",
+        "项目立项",
+        "项目维护",
+        "阶段模板",
     ],
     before: dict,
     after: dict,
@@ -82,6 +90,9 @@ def audit(
                 allowed = set(db.scalars(text(f"SELECT code FROM {key}")))
                 result[key] = sorted(allowed.intersection(values[key]))
         for key in (
+            "lead_id",
+            "contract_id",
+            "transferred",
             "owner_id",
             "customer_id",
             "department_id",
@@ -95,6 +106,14 @@ def audit(
             value = values.get(key)
             if isinstance(value, int):
                 result[key] = [str(value)]
+        if target_type == "projects" and "members" in values:
+            result["member_ids"] = [str(m["id"]) for m in values["members"]]
+            result["completed_stages"] = [
+                str(t["id"]) for t in values["stages"] if t["done"]
+            ]
+            result["completed_milestones"] = [
+                str(t["id"]) for t in values["milestones"] if t["done"]
+            ]
         return json.dumps(result)
 
     db.execute(

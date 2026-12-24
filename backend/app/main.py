@@ -18,6 +18,7 @@ from app.modules.auth.router import router
 from app.modules.auth.schemas import ApiError
 from app.modules.customers.router import router as customers_router
 from app.modules.people.router import router as people_router
+from app.modules.projects.router import router as projects_router
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -92,6 +93,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(access_router)
     app.include_router(people_router)
     app.include_router(customers_router)
+    app.include_router(projects_router)
     app.add_exception_handler(RequestValidationError, validation_error)
     app.add_exception_handler(SQLAlchemyError, database_error)
 

@@ -54,3 +54,7 @@ ERP-003 在 layouts 管理公共布局，在 components 提供筛选、分页、
 ## ERP-005 管理页面
 
 /accounts 和 /roles 共用 AccessView，/audit-events 使用 AuditView。菜单、路由与保存按钮检查同一能力。首次改密优先，无权跳至 /forbidden。写完刷新身份与列表，其他窗口聚焦、进入受保护页面或可见时每 30 秒恢复身份。业务接口 401/403 触发复核。身份变化重建页面实例。/demo 角色仅在演示内有效。
+
+## ERP-008 项目管理
+
+/projects 支持列表和筛选，?contract=0 选合同，?contract=合同ID 直接立项，?id=项目ID 查看概览。按接口返回的 can_edit 和 can_threshold 展示操作，contract 为空时隐藏金额。手机上立项表单自动排成一列。成员按姓名或工号检索多选，交接后重查当前列表。

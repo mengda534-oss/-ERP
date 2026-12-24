@@ -148,7 +148,7 @@
 
 **项目立项与项目管理** · [工单 #8](https://github.com/mengda534-oss/-ERP/issues/8) · 分支 `erp-008` → `main`
 
-从可见合同建立软件工程项目，指定项目经理和成员。
+已交付从可见合同立项、指定项目经理和成员及阶段交接。[ERP-008 操作与复现](learning/ERP-008.md)
 
 - 前置任务为 [ERP-007](#erp-007)。对应[用户故事](REQUIREMENTS.md) 7,13,14,15,16,44,45,55,61。
 - 设计参考 [业务](design/BUSINESS.md) · [数据库](design/DATABASE.md) · [规则与签认](产品修改方案.md) · [测试](design/TESTING.md)。
@@ -158,9 +158,9 @@
 
 ### 验收与交接
 
-- [ ] 拒绝客户合同错配、逆序日期和无资格负责人，验证跨年项目。
-- [ ] 交接仅转移未完成任务，成员撤权即时生效，历史责任可查。
-- [ ] 提交本卡自动化测试和中文笔记 `docs/learning/ERP-008.md`。在 PR 记录复现步骤、结果、待决事项及后续接口，检查通过后合入 main。
+- [x] 拒绝客户合同错配、逆序日期和无资格负责人，验证跨年项目。
+- [x] 交接仅转移未完成任务，成员撤权即时生效，历史责任可查。
+- [x] 提交本卡自动化测试和中文笔记 `docs/learning/ERP-008.md`。在 PR 记录复现步骤、结果、待决事项及后续接口，检查通过后合入 main。
 
 **动手练习**　给跨部门项目设计一次交接。
 
@@ -172,7 +172,7 @@
 
 - 前置任务为 [ERP-008](#erp-008)。对应[用户故事](REQUIREMENTS.md) 29,32,42,55,56,57,63。
 - 设计参考 [业务](design/BUSINESS.md) · [数据库](design/DATABASE.md) · [规则与签认](产品修改方案.md) · [测试](design/TESTING.md)。
-- **开发与数据**　project_budgets、budget_versions、budget_lines、monthly_baselines。按项目年月及科目记录，冻结初始与月度基准，调整另存版本、原因、人和时间。确认 Q01～Q03。
+- **开发与数据**　project_budgets、budget_versions、budget_lines、monthly_baselines。按项目年月及科目记录，冻结初始与月度基准，调整另存版本、原因、人和时间。确认 Q01～Q03。Q01 待业务与财务签认，按合同版本和币种匹配口径。项目 threshold 按百分数存储。
 - **接口**　GET/POST /projects/{id}/budgets、PATCH /budgets/{id}、POST /budgets/{id}/confirm，指定年月与修订号。路径前缀为 /api/v1。
 - **页面**　固定表头和科目，软硬件收入及六类成本、键盘、Excel 粘贴、批填、均摊、自动存稿、历史、合同差额和低毛利提示。
 
