@@ -132,6 +132,7 @@ async function addTemplate() {
           >状态<select v-model="status">
             <option value="">全部状态</option>
             <option>待编预算</option>
+            <option>执行中</option>
           </select></label
         >
         <label

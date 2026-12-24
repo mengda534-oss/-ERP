@@ -90,3 +90,17 @@ erDiagram
 ## 0006 项目计划
 
 项目引用立项时的合同版本，保留业务编号和创建者提交键两组唯一约束。项目与阶段、阶段与里程碑为一对多。项目行锁串行化成员、计划及交接写入。project_history 保留每个修订号的快照和操作信息，handovers 通过项目与修订号引用历史。升级从 0005 新增七张表并预置三套模板。降级移除这七张表及项目数据，回退验证使用一次性库。
+
+## 0007 项目预算与月度基准
+
+`cost_categories` 预置收入 3 类（软件、硬件、其他）和成本 6 类（人力、硬件采购、软件采购、外包、差旅、其他），`category` 仅取收入和成本。`project_budgets` 每项目唯一一行。`budget_versions` 保存项目内唯一的 `version_no`、初始或调整类型、草稿/执行中/已确认/历史状态、修订号、原因、基础版本与 `fork_from_id`、适用合同版本、币种和警戒线快照。调整版本还保存 `affected_months text[]`、前后收入与前后成本。
+
+`budget_lines` 以版本、年、月、科目、归属（软件、硬件、公共）唯一，金额 `numeric(18,2)` 且允许零、不为负。`monthly_baselines` 以项目、年、月唯一，通过 `(version_id, project_id)` 复合外键校验基准引用的版本属于同项目，并检查 `gross = revenue - cost`。`budget_confirmations` 以幂等键唯一，保存确认指纹、范围（月份或全部开放月份）和结果快照，使重复确认返回原结果而不会重复写入基准。创建请求另用 `creator_id + submission` 唯一并在 `submission_fingerprint` 保存幂等指纹。
+
+调整版本在项目行锁内生成，旧版本改为历史保留；确认时先锁项目再锁版本行，复查角色范围、修订号和最新版本，生成月度基准、版本状态、项目状态与审计同事务提交。降级 0007 只移除六张预算表，保留 0006 项目数据；升级已有项目后项目仍在且无预算版本。
+
+## ERP-009 支撑后续决算、差异和预警的字段
+
+- ERP-010 的 `monthly_settlements` 以 `project_id + year + month` 引用 `monthly_baselines`，保存 `version_id`、`revision`、预算收入/成本/毛利快照，实际收入与成本另表记录；缺预算时拒绝确认，更正生成新有效版本。
+- ERP-011 的差异按 `project_id`、`year`、`month`、`category_code`、`attribution` 聚合 `budget_lines` 与有效决算，收入零时毛利率为空；累计差异只纳入双方都已确认的月份。
+- ERP-012 的预警按 `project_id`、`year`、`month`、`threshold` 快照判断低毛利，并保留负毛利、零收入有投入的状态；`affected_months`、变化前后金额、操作者与时间用于解释项目变更和预算调整。`monthly_baselines.confirmed_at`、`actor_id` 作为确认留痕。

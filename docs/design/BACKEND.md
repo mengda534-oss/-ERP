@@ -81,3 +81,14 @@ GET /contracts 支持客户编号 customer_id、合同号 q 和分页。POST /co
 前缀 /api/v1。GET /projects 支持 q、kind、status、page、page_size 和 sort（number、start、newest）。先按 project.read 范围过滤，再统计和排序分页。GET /project-candidates 返回可选择的经理和成员。GET /stage-templates 读取模板，POST 同一路径按 name 和 stages 数组新增。
 
 POST /projects 以 creator_id 与 submission 去重，合同版本过期返回 409。GET /projects/{id} 返回项目、团队、阶段、里程碑、各版历史、权限和可见合同。PATCH 同一路径携带 revision 和 reason，按需提交基本字段、threshold、完整 member_ids、单个 stage 或 milestone。里程碑省略 id 即新增。POST /projects/{id}/handover 额外提交 lead_id 与 keep_previous。失去范围返回 404，权限不足返回 403，计划无效返回 422，旧版写入返回 409。见[完整示例](../learning/ERP-008.md)。
+
+## ERP-009 预算接口
+
+前缀 `/api/v1`，读取需要 `margin.read` 范围，写操作另需 `budget.edit`，确认需要 `budget.confirm`。401/403/404 与项目模块一致：未登录、能力不足或对象不在当前范围。
+
+- `GET /projects/{id}/budgets`，可选 `version_id`。响应包含项目摘要（合同金额仅在具备 `customers.manage` 且合同可见时返回）、科目字典、版本摘要列表、选中的版本明细、月度基准、当前活跃版本号以及 Q01/Q02/Q03 说明。`version_id` 指向历史版本时只读。
+- `POST /projects/{id}/budgets` 提交 `{submission, kind:'初始'|'调整', reason?, base_version_id?, lines?, allocations?}`。初始只能创建一次 V1；调整须以最新版本为基础且存在开放月份；同一创建者提交键重试返回原版本，同一提交键不同内容返回 409。
+- `PATCH /budgets/{id}` 提交 `{revision, idempotency_key, reason?, lines?, allocations?}`。`lines` 每项为 `{year, month, category_code, attribution, amount}`，金额按分字符串；`allocations` 每项为 `{year, category_code, attribution, total, months?}`，`months` 省略时使用该年度全部有效月份。服务端按整数分均分、余分从最早月份分配；周期外或已确认月份返回 422/409 并带月份/行定位。若版本已有自己的月度基准，服务端在项目行锁内自动创建调整版本并把旧版置为历史，返回新版本 id、版本号、`forked: true`；否则幂等更新当前版本并递增 revision。
+- `POST /budgets/{id}/confirm` 提交 `{revision, idempotency_key, year?, month?}`。年月必须成对；省略两者表示确认项目全部开放月份。服务端锁项目行与版本行，复查范围、revision、活跃版本和月度基准唯一约束，逐月冻结收入/成本/毛利、更新版本与项目状态、写审计及幂等台账，同事务提交。重复幂等键重放原结果；旧草稿、历史版本或已被其他版本确认的月份返回 409；审计失败整体回滚并返回 503。
+
+预算版本保存 `version_no`、类型、状态、修订号、原因、基础版本、`affected_months`、调整前成本/收入、调整后成本/收入、`contract_revision`、`currency`、`threshold`。保存失败时前端保留输入并可带同一幂等键重试；409 进入冲突状态，刷新后核对最新版本。
