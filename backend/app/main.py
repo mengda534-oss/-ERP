@@ -41,6 +41,18 @@ async def validation_error(request: Request, exc: RequestValidationError):
 
 
 async def database_error(request: Request, exc: SQLAlchemyError):
+    sqlstate = getattr(getattr(exc, "orig", None), "sqlstate", None)
+    logger.warning(
+        "database_error request_id=%s type=%s sqlstate=%s",
+        request.state.request_id,
+        type(exc).__name__,
+        sqlstate,
+    )
+    if sqlstate in ("40001", "40P01"):
+        # 死锁或序列化冲突已由会话回滚；按并发修订冲突交给客户端核对重试。
+        return await handle_http_error(
+            request, HTTPException(409, "并发操作冲突，请刷新后重试。")
+        )
     return await handle_http_error(request, HTTPException(503, "数据库尚未就绪"))
 
 
