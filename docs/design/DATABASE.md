@@ -99,6 +99,14 @@ erDiagram
 
 调整版本在项目行锁内生成，旧版本改为历史保留；确认时先锁项目再锁版本行，复查角色范围、修订号和最新版本，生成月度基准、版本状态、项目状态与审计同事务提交。降级 0007 只移除六张预算表，保留 0006 项目数据；升级已有项目后项目仍在且无预算版本。
 
+## 0008 月度决算与人工来源
+
+`monthly_settlements` 保存项目、年月、版本号、初始/更正、草稿/已确认/历史、修订、原因、预算基准外键、预算版本号与收入成本毛利快照、阈值、币种、实际收入成本毛利、收入/成本/毛利差异、实际与预算毛利率及率差（百分点）、来源条数、编制与确认人及时间、原版本和替代版本。对 `monthly_baselines` 增加 `(id,project_id,year,month)` 唯一约束，决算以 `(baseline_id,project_id,year,month)` 复合外键绑定，确保不跨项目或跨月；月度基准不被决算写入。同项目年月版本号唯一，两个部分唯一索引分别限制最多一个草稿和一个有效确认版本。毛利、差异与收入成本勾稽都有检查约束；确认/更正完成人不得只填一半。
+
+`settlement_lines` 以 `(settlement_id,category_code,attribution)` 唯一，保存预算快照金额、实际金额、差异、差异原因、来源类型及 `source_snapshot` JSONB，来源快照包含每笔人工来源的类型、行号、凭据、金额和原因。`project_income_records`、`project_cost_records` 各自属于一个决算版本，保存金额、科目、归属、来源类型、人工来源行号、非空凭据标识和原因，`(settlement_id,source_type,source_line_no)` 唯一。
+
+创建用 `(created_by,submission)` 与指纹幂等；草稿保存用唯一 `last_save_key` 与指纹；确认用唯一 `confirm_key`、指纹和 `confirm_result`；更正用唯一 `correction_key`、指纹和 `correction_result`，使网络重试或重复提交返回原结果。更正链 `base_settlement_id` / `superseded_by_id` 保留历史，历史版本及其来源、明细不删除。降级 0008 只移除四张决算表并删去预算基准附加唯一约束，保留 0007 及之前全部项目与预算数据。
+
 ## ERP-009 支撑后续决算、差异和预警的字段
 
 - ERP-010 的 `monthly_settlements` 以 `project_id + year + month` 引用 `monthly_baselines`，保存 `version_id`、`revision`、预算收入/成本/毛利快照，实际收入与成本另表记录；缺预算时拒绝确认，更正生成新有效版本。

@@ -92,3 +92,15 @@ POST /projects 以 creator_id 与 submission 去重，合同版本过期返回 4
 - `POST /budgets/{id}/confirm` 提交 `{revision, idempotency_key, year?, month?}`。年月必须成对；省略两者表示确认项目全部开放月份。服务端锁项目行与版本行，复查范围、revision、活跃版本和月度基准唯一约束，逐月冻结收入/成本/毛利、更新版本与项目状态、写审计及幂等台账，同事务提交。重复幂等键重放原结果；旧草稿、历史版本或已被其他版本确认的月份返回 409；审计失败整体回滚并返回 503。
 
 预算版本保存 `version_no`、类型、状态、修订号、原因、基础版本、`affected_months`、调整前成本/收入、调整后成本/收入、`contract_revision`、`currency`、`threshold`。保存失败时前端保留输入并可带同一幂等键重试；409 进入冲突状态，刷新后核对最新版本。
+
+## ERP-010 月度决算接口
+
+路径前缀 `/api/v1`。读取需要 `margin.read`；创建和保存草稿需要 `settlement.edit`；确认需要 `settlement.confirm`；更正需要 `settlement.correct`。均按当前项目负责人、成员关系和账号能力复核，合同金额仍按商务权限过滤。
+
+- `GET /projects/{id}/settlements`，可选 `year`、`month`、`settlement_id`。响应包含项目摘要及 `can_edit/can_confirm/can_correct`、科目字典、项目周期各月的预算基准与决算状态、本项目全部决算版本摘要、选中版本的 `lines/income_records/cost_records`、只按有效确认版本汇总的 `effective`，以及 Q01～Q05、Q09 待签认提示。选中历史版本只读。
+- `POST /projects/{id}/settlements` 提交 `{submission, year, month, reason?}`。创建初始草稿 V1，若同项目同月有已确认预算基准则自动带出并在明细保存预算快照；无基准允许先存草稿，但 `baseline_id` 为空。同月已有草稿或有效确认版本返回 409。
+- `PATCH /settlements/{id}` 提交 `{revision, idempotency_key, reason?, income_records?, cost_records?, variance_reasons?}`。`income_records/cost_records` 每项为 `{category_code, attribution, amount, source_type:'人工', source_reference, reason}`，金额是非负两位小数字符串，来源凭据与原因不得为空白，科目必须与收入/成本方向匹配。服务端重新绑定同项目同月基准、按来源自动汇总每个科目归属实际数并重写该草稿的全部来源、明细与差异原因；`variance_reasons` 每项为 `{category_code, attribution, reason}`，同科目归属不可重复。只允许草稿，递增 revision。
+- `POST /settlements/{id}/confirm` 提交 `{revision, idempotency_key}`。仅草稿可确认，必须存在同项目同月预算基准，否则 409；实际数从已保存来源重算，所有实际与预算不同的行都必须有差异原因，否则 422。确认后写入已确认状态、确认人与时间并保存幂等结果，预算基准不变。
+- `POST /settlements/{id}/correct` 提交 `{revision, idempotency_key, reason, income_records, cost_records, variance_reasons}`。`reason` 必填；仅当前有效确认版本可更正，来源/金额/差异原因须相对原版本有变化；通过后在项目锁内将旧版置历史，生成版本号加一的已确认新版本，记录 `base_settlement_id` 和旧版 `superseded_by_id`，保留全部历史、来源和明细。
+
+同键同请求内容重放返回原结果并标记 `idempotent:true`，同键不同内容或旧修订返回 409。项目行锁串行化同项目写入，部分唯一索引保证一个有效确认版，失败事务整体回滚并返回请求编号。

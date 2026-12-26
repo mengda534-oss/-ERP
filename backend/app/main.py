@@ -20,6 +20,7 @@ from app.modules.budgets.router import router as budgets_router
 from app.modules.customers.router import router as customers_router
 from app.modules.people.router import router as people_router
 from app.modules.projects.router import router as projects_router
+from app.modules.settlements.router import router as settlements_router
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -108,6 +109,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(customers_router)
     app.include_router(projects_router)
     app.include_router(budgets_router)
+    app.include_router(settlements_router)
     app.add_exception_handler(RequestValidationError, validation_error)
     app.add_exception_handler(SQLAlchemyError, database_error)
 
