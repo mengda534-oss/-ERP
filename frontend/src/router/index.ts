@@ -82,6 +82,12 @@ export const router = createRouter({
       meta: { title: '预算管理', protected: true, capability: 'margin.read' },
     },
     {
+      path: '/projects/:id/settlement',
+      name: 'project-settlement',
+      component: () => import('../views/SettlementView.vue'),
+      meta: { title: '月度决算', protected: true, capability: 'margin.read' },
+    },
+    {
       path: '/accounts',
       name: 'accounts',
       component: () => import('../views/AccessView.vue'),

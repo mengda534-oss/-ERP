@@ -81,13 +81,20 @@ def audit(
         "预算编制",
         "预算调整",
         "预算确认",
+        "决算编制",
+        "决算确认",
+        "决算更正",
     ],
     before: dict,
     after: dict,
 ):
     # 仅收录授权字典编码、关联编号和状态；新增业务摘要仍以字符串列表保存。
     def summary(values):
-        if target_type in ("budget_versions", "monthly_baselines"):
+        if target_type in (
+            "budget_versions",
+            "monthly_baselines",
+            "monthly_settlements",
+        ):
             allowed = (
                 "version_id",
                 "version_no",
@@ -110,6 +117,23 @@ def audit(
                 "contract_revision",
                 "currency",
                 "threshold",
+                "settlement_id",
+                "baseline_id",
+                "budget_version_no",
+                "budget_revenue",
+                "budget_cost",
+                "budget_gross",
+                "actual_revenue",
+                "actual_cost",
+                "actual_gross",
+                "revenue_variance",
+                "cost_variance",
+                "gross_variance",
+                "actual_margin",
+                "income_record_count",
+                "cost_record_count",
+                "base_settlement_id",
+                "superseded_id",
             )
             return json.dumps(
                 {

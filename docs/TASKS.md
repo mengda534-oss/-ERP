@@ -192,17 +192,19 @@
 
 锁定本月预算依据，独立核对实际收入成本并说明差异。
 
+已交付人工收入成本来源、预算基准绑定、草稿保存与确认、授权更正版本、有效累计和历史追溯。[ERP-010 操作与复现](learning/ERP-010.md)
+
 - 前置任务为 [ERP-009](#erp-009)。对应[用户故事](REQUIREMENTS.md) 29,32,42,43,57,58,59,66。
 - 设计参考 [业务](design/BUSINESS.md) · [数据库](design/DATABASE.md) · [规则与签认](产品修改方案.md) · [测试](design/TESTING.md)。
 - **开发与数据**　project_income_records、project_cost_records、monthly_settlements、settlement_lines。先支持人工来源，保留凭据标识和原因。确认 Q01～Q05，绑定预算快照，授权更正生成新版本。
-- **接口**　GET/POST /projects/{id}/settlements、POST /settlements/{id}/confirm、/settlements/{id}/correct。路径前缀为 /api/v1。
+- **接口**　GET/POST /projects/{id}/settlements、PATCH /settlements/{id}、POST /settlements/{id}/confirm、/settlements/{id}/correct。路径前缀为 /api/v1。
 - **页面**　按月带出预算，展示实际、差异、原因、来源、保存与确认、更正历史。
 
 ### 验收与交接
 
-- [ ] 预算收入 10 万、成本 6 万，增补后收入 15 万，实际毛利 9 万，原预算可查。
-- [ ] 缺预算拒绝确认，重试不重复，已确认禁止覆盖，更正后按有效版本累计。
-- [ ] 提交本卡自动化测试和中文笔记 `docs/learning/ERP-010.md`。在 PR 记录复现步骤、结果、待决事项及后续接口，检查通过后合入 main。
+- [x] 预算收入 10 万、成本 6 万，增补后收入 15 万，实际毛利 9 万，原预算可查。
+- [x] 缺预算拒绝确认，重试不重复，已确认禁止覆盖，更正后按有效版本累计。
+- [x] 提交本卡自动化测试和中文笔记 `docs/learning/ERP-010.md`。在 PR 记录复现步骤、结果、待决事项及后续接口，检查通过后合入 main。
 
 **动手练习**　说明开票 30 万为何不能代替当月收入。
 

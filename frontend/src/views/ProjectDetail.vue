@@ -178,6 +178,11 @@ async function persist() {
             item.status === '待编预算' && auth.can('budget.edit') ? '预算编制' : '预算管理'
           }}</el-button
         >
+        <el-button
+          v-if="auth.can('margin.read')"
+          @click="$router.push({ name: 'project-settlement', params: { id: item.id } })"
+          >月度决算</el-button
+        >
         <template v-if="item.can_edit"
           ><el-button @click="show('base')">修改资料</el-button
           ><el-button @click="show('team')">调整成员</el-button
